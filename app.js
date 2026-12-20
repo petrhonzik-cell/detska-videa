@@ -919,5 +919,6 @@
     SECTIONS.filter((k) => k !== first && lists[k].length).forEach((k) => loadSection(k)); // ostatní na pozadí
   }
 
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   init();
 })();
