@@ -496,15 +496,29 @@
     return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
   }
 
+  // Otevření: podržet logo 2 s, nebo 5× rychle klepnout na logo.
   function setupLongPress() {
     const logo = $("logo");
-    const cancel = () => clearTimeout(parent.longTimer);
-    logo.addEventListener("pointerdown", () => {
+    let taps = 0, tapTimer = null;
+    const start = () => {
       parent.longFired = false;
-      cancel();
-      parent.longTimer = setTimeout(() => { parent.longFired = true; openParent(); }, 3000);
+      clearTimeout(parent.longTimer);
+      parent.longTimer = setTimeout(() => { parent.longFired = true; openParent(); }, 2000);
+    };
+    const cancel = () => clearTimeout(parent.longTimer);
+    if ("ontouchstart" in window) {
+      logo.addEventListener("touchstart", start, { passive: true });
+      logo.addEventListener("touchend", cancel);
+    } else {
+      logo.addEventListener("pointerdown", start);
+      logo.addEventListener("pointerup", cancel);
+    }
+    logo.addEventListener("click", () => {
+      taps++;
+      clearTimeout(tapTimer);
+      tapTimer = setTimeout(() => { taps = 0; }, 1500);
+      if (taps >= 5) { taps = 0; cancel(); parent.longFired = true; openParent(); }
     });
-    ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => logo.addEventListener(ev, cancel));
   }
 
   function openParent() {

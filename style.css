@@ -20,7 +20,7 @@ svg { fill: currentColor; }
   height: calc(56px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 16px 0;
   display: flex; align-items: center; gap: 8px;
 }
-.logo { display: flex; align-items: center; gap: 4px; font-family: "Roboto Condensed", Roboto, sans-serif; font-size: 22px; font-weight: 700; letter-spacing: -1px; }
+.logo { touch-action: manipulation; -webkit-touch-callout: none; display: flex; align-items: center; gap: 4px; font-family: "Roboto Condensed", Roboto, sans-serif; font-size: 22px; font-weight: 700; letter-spacing: -1px; }
 .logo-icon {
   width: 34px; height: 24px; border-radius: 7px; background: #f00; color: #fff;
   display: inline-flex; align-items: center; justify-content: center;
