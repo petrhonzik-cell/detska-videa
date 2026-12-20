@@ -3,7 +3,7 @@
 window.KIDS_CONFIG = {
   // Klíč k YouTube Data API v3 (Google Cloud Console). Omezte ho na doménu,
   // kde appka poběží (HTTP referrer), a jen na "YouTube Data API v3".
-  apiKey: "SEM_VLOZTE_API_KLIC",
+  apiKey: "AIzaSyAVH4BBca-yh_P9aZVjhwk_SIB2fJ-6ekA",
 
   // Povolené kanály. Stačí handle z adresy kanálu (youtube.com/@NECO)
   // nebo ID kanálu (začíná "UC...").
