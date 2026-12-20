@@ -22,7 +22,7 @@ svg { fill: currentColor; }
 }
 .logo { display: flex; align-items: center; gap: 6px; font-size: 20px; font-weight: 700; letter-spacing: -0.5px; }
 .logo-icon {
-  width: 34px; height: 24px; border-radius: 7px; background: #ffcc00; color: #0f0f0f;
+  width: 34px; height: 24px; border-radius: 7px; background: #f00; color: #fff;
   display: inline-flex; align-items: center; justify-content: center;
 }
 .logo-icon svg { width: 18px; height: 18px; }
