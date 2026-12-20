@@ -19,9 +19,73 @@ window.KIDS_CONFIG = {
     "@KidsDianaShow",          // hrané scénky, bez násilí
     // Česky
     "UCUrRKIjILjQEIsAnQQKuikw", // ČT Déčko
+    // Pro dceru
+    "@h2o.official",           // H2O: mořské panny (seriál pro starší děti)
+    "@barbie",                 // Barbie, oficiální kanál
+    // Pro syna
+    "@rollingballsplay",       // hraní Going Balls a dalších kuličkových her
     // "@RobinsHoodFamily",    // česká rodina, výzvy a výlety (neověřeno)
     // "@vilyambruno",         // BRUNO (občas strašidelné scénky)
   ],
+
+  // Záložka Shorts: kanály, ze kterých se berou jen Shorts.
+  shorts: [
+    "@ArtforKidsHub",          // kreslení s dětmi (4–12 let)
+    "@RedTedArt",              // jednoduché tvoření z papíru a krabiček
+    "@MisterMaker",            // tvoření, BBC
+    "@KyleeMakesIt",           // tvoření pro malé děti
+    "@LEGO",                   // oficiální LEGO
+    "@BrickExperimentChannel", // LEGO pokusy
+    "@MarkRober",              // pokusy a vynálezy
+    "@DudePerfect",            // triky
+    "@barbie",                 // Barbie
+  ],
+
+  // Záložka Hudba: kanál ("@...") nebo playlist ("PL...").
+  // Za svislou čáru lze napsat vlastní název čipu.
+  music: [
+    "PLIx2W_gDlNxew8dgSdMn-s-T9noRgJEMA|HUNTR/X",         // KPop Demon Hunters, Sony
+    "@DisneyMusicVEVO",                                   // písničky z Disney pohádek
+    "PLG7Rcw-np_6fJKgE9Lhu2gW-cq4bolc2B|Imagine Dragons", // oficiální klipy
+    "PL8F17C150B752DFD2|OneRepublic",                     // oficiální klipy
+    "PLsvoYlzBrLFAJd4hNQSHw1lYjDKeQB_iU|Coldplay",        // oficiální klipy
+    "PLS0lOD11tBQs|KIDZ BOP",                             // hity zpívané dětmi, upravené texty
+    "PLkmgvxwG9-dWpEWEbKAt30CW2prKH2wQE|Míša Růžičková",
+    "PLPfi7ICeqP2r-7qCsrYjkR8u7pViVeaRZ|Zpívánky",        // Supraphon
+    "PLZzG6dvHC4oa2qp2wXI9glVcrHBY2VrOa|Svěrák a Uhlíř",  // playlist od fanouška
+    "@SuperSimpleSongs",                                  // anglické dětské písničky
+  ],
+
+  // Videa, která se nikdy neukážou (ID z adresy videa).
+  blockedVideos: [
+    "7wtfhZwyrcc", // Imagine Dragons – Believer (bitka)
+    "0I647GU3Jsc", // Imagine Dragons – Natural (temné)
+    "89xtgEk9jTo", "I3byJis039I", // Imagine Dragons – Cutthroat
+    "mWRsgZuwf_8", // Imagine Dragons – Demons (temné)
+    "ktvTqknDobU", // Imagine Dragons – Radioactive (souboj příšer)
+    "Dm_BrGu1sHM", // OneRepublic – Assassin's Creed
+    "_EmKiQknNHY", "_CcXxtgQgIA", "ztROkFCJSeE", // OneRepublic – Kaiju No. 8 (souboje příšer)
+    "cWppAbqm9I8", "mq2dq_KeV0M", // KPop Demon Hunters – Your Idol (démoni)
+    "l8Dr7vzMSVE", "nMNvAnkIFyM", "Ve_a9CXjlQc", // KPop Demon Hunters – Takedown (souboje)
+  ],
+
+  // Hotové sady pro rodičovské nastavení (tlačítka „Syn“ a „Dcera“).
+  presets: {
+    Syn: {
+      videa: ["@MarkRober", "@BrickExperimentChannel", "@DudePerfect", "@rollingballsplay", "@AforAdley", "@VladandNiki", "UCUrRKIjILjQEIsAnQQKuikw"],
+      shorts: ["@ArtforKidsHub", "@RedTedArt", "@MisterMaker", "@LEGO", "@BrickExperimentChannel", "@MarkRober", "@DudePerfect"],
+      hudba: ["PLG7Rcw-np_6fJKgE9Lhu2gW-cq4bolc2B|Imagine Dragons", "PL8F17C150B752DFD2|OneRepublic", "PLsvoYlzBrLFAJd4hNQSHw1lYjDKeQB_iU|Coldplay",
+              "PLS0lOD11tBQs|KIDZ BOP", "PLkmgvxwG9-dWpEWEbKAt30CW2prKH2wQE|Míša Růžičková", "PLPfi7ICeqP2r-7qCsrYjkR8u7pViVeaRZ|Zpívánky",
+              "PLZzG6dvHC4oa2qp2wXI9glVcrHBY2VrOa|Svěrák a Uhlíř", "@SuperSimpleSongs"],
+    },
+    Dcera: {
+      videa: ["@h2o.official", "@barbie", "@AforAdley", "@KidsDianaShow", "@MarkRober", "UCUrRKIjILjQEIsAnQQKuikw"],
+      shorts: ["@ArtforKidsHub", "@RedTedArt", "@MisterMaker", "@KyleeMakesIt", "@barbie", "@LEGO"],
+      hudba: ["PLIx2W_gDlNxew8dgSdMn-s-T9noRgJEMA|HUNTR/X", "@DisneyMusicVEVO", "PLS0lOD11tBQs|KIDZ BOP",
+              "PLsvoYlzBrLFAJd4hNQSHw1lYjDKeQB_iU|Coldplay", "PLkmgvxwG9-dWpEWEbKAt30CW2prKH2wQE|Míša Růžičková",
+              "PLPfi7ICeqP2r-7qCsrYjkR8u7pViVeaRZ|Zpívánky", "PLZzG6dvHC4oa2qp2wXI9glVcrHBY2VrOa|Svěrák a Uhlíř"],
+    },
+  },
 
   // true = skrýt Shorts a živá vysílání (jen běžná videa).
   hideShorts: true,

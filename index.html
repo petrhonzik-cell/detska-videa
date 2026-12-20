@@ -11,10 +11,10 @@
   <meta name="apple-mobile-web-app-title" content="YouTube">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icon-180.png?v=1797767351">
+  <link rel="apple-touch-icon" href="icon-180.png?v=1797768042">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Condensed:wght@700&display=swap">
-  <link rel="stylesheet" href="style.css?v=1797767351">
+  <link rel="stylesheet" href="style.css?v=1797768042">
   <title>YouTube</title>
 </head>
 <body>
@@ -61,6 +61,15 @@
             <div id="bar" class="bar"><div class="track"><div id="barFill" class="fill"><span class="knob"></span></div></div></div>
           </div>
         </div>
+        <!-- Shorts: popisek a šipky -->
+        <div class="sinfo">
+          <div class="srow"><img id="sAvatar" alt="" referrerpolicy="no-referrer"><span id="sChan"></span></div>
+          <div id="sTitle" class="stitle"></div>
+        </div>
+        <div class="snav">
+          <button id="sUp" type="button" aria-label="Předchozí"><svg viewBox="0 0 24 24"><path d="M12 8l-6 6 1.41 1.41L12 10.83l4.59 4.58L18 14z"/></svg></button>
+          <button id="sDown" type="button" aria-label="Další"><svg viewBox="0 0 24 24"><path d="M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg></button>
+        </div>
         <div id="endscreen" class="endscreen hidden">
           <h2 id="endTitle">Další videa</h2>
           <div id="endGrid" class="endgrid"></div>
@@ -78,6 +87,13 @@
     <aside id="upnext" class="upnext"></aside>
   </main>
 
+  <!-- Spodní lišta jako v aplikaci YouTube -->
+  <nav id="tabs" class="tabs hidden">
+    <button type="button" data-tab="videa"><svg viewBox="0 0 24 24"><path d="M4 21V10.08l8-6.96 8 6.96V21h-6v-6h-4v6H4z"/></svg><span>Domů</span></button>
+    <button type="button" data-tab="shorts"><svg viewBox="0 0 24 24"><path d="M17.77 10.32l-1.2-.5L18 9.06c1.84-.96 2.53-3.23 1.56-5.06s-3.24-2.53-5.07-1.56L6 6.94c-1.29.68-2.07 2.04-2 3.49.07 1.42.93 2.67 2.22 3.25.03.01 1.2.5 1.2.5L6 14.93c-1.83.97-2.53 3.24-1.56 5.07.97 1.83 3.24 2.53 5.07 1.56l8.5-4.5c1.29-.68 2.06-2.04 1.99-3.49-.07-1.42-.94-2.68-2.23-3.25zM10 14.65v-5.3L15 12l-5 2.65z"/></svg><span>Shorts</span></button>
+    <button type="button" data-tab="hudba"><svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg><span>Hudba</span></button>
+  </nav>
+
   <!-- Rodičovské nastavení (podržet logo 3 s) -->
   <div id="parent" class="modal hidden" role="dialog" aria-modal="true">
     <div class="sheet">
@@ -90,8 +106,14 @@
       </div>
       <div id="setView" class="hidden">
         <div class="sethead">
-          <h2>Kanály na tomto zařízení</h2>
+          <h2>Nastavení tohoto zařízení</h2>
           <button id="setClose" type="button" class="pill primary">Hotovo</button>
+        </div>
+        <div id="presets" class="presets"><span>Sada:</span></div>
+        <div id="setTabs" class="segs">
+          <button type="button" data-sec="videa">Domů</button>
+          <button type="button" data-sec="shorts">Shorts</button>
+          <button type="button" data-sec="hudba">Hudba</button>
         </div>
         <div class="addrow">
           <input id="addInput" type="search" placeholder="Název kanálu, @handle nebo odkaz" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -108,7 +130,7 @@
     </div>
   </div>
 
-  <script src="config.js?v=1797767351"></script>
-  <script src="app.js?v=1797767351"></script>
+  <script src="config.js?v=1797768042"></script>
+  <script src="app.js?v=1797768042"></script>
 </body>
 </html>

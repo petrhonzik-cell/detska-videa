@@ -1,67 +1,70 @@
-/* Dětská videa: jen povolené kanály, vzhled jako YouTube, přehrávač bez cesty ven. */
+/* Dětské YouTube: jen povolené kanály, záložky Domů / Shorts / Hudba, přehrávač bez cesty ven. */
 (function () {
   "use strict";
 
   const CFG = Object.assign(
-    { apiKey: "", channels: [], hideShorts: true, videosPerPage: 50, cacheHours: 6, title: "Videa" },
+    { apiKey: "", channels: [], shorts: [], music: [], blockedVideos: [], hideShorts: true,
+      videosPerPage: 50, cacheHours: 6, title: "YouTube" },
     window.KIDS_CONFIG || {}
   );
-  // Nastavení uložené rodičem přímo v tomto zařízení má přednost před config.js.
+  const SECTIONS = ["videa", "shorts", "hudba"];
+  const DEFAULTS = { videa: CFG.channels.slice(), shorts: CFG.shorts.slice(), hudba: CFG.music.slice() };
+
+  // Nastavení uložené rodičem v tomto zařízení má přednost před config.js.
   const SETTINGS_KEY = "kids:settings", PIN_KEY = "kids:pin";
-  const DEFAULT_CHANNELS = CFG.channels.slice();
+  const lists = { videa: DEFAULTS.videa.slice(), shorts: DEFAULTS.shorts.slice(), hudba: DEFAULTS.hudba.slice() };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "null");
-    if (saved && Array.isArray(saved.channels)) CFG.channels = saved.channels;
-    if (saved && typeof saved.hideShorts === "boolean") CFG.hideShorts = saved.hideShorts;
+    if (saved) {
+      if (Array.isArray(saved.channels)) lists.videa = saved.channels; // starší formát
+      if (saved.sections) SECTIONS.forEach((k) => { if (Array.isArray(saved.sections[k])) lists[k] = saved.sections[k]; });
+      if (typeof saved.hideShorts === "boolean") CFG.hideShorts = saved.hideShorts;
+    }
   } catch (_) {}
+  const blocked = new Set(CFG.blockedVideos || []);
+
   const API = "https://www.googleapis.com/youtube/v3/";
-  const CACHE_VER = "2";
+  const CACHE_VER = "3";
   const $ = (id) => document.getElementById(id);
 
   const state = {
-    channels: [],
-    byId: {},
-    current: "all",
-    allowedIds: new Set(),
-    player: null,
-    playerReady: null,
+    tab: "videa",
+    sec: {},
+    allowed: new Set(),
+    player: null, playerReady: null,
     playing: null,
-    timer: null,
-    uiTimer: null,
-    startTimer: null,
-    homeScroll: 0,
+    shortsList: [], shortsIdx: 0,
+    timer: null, uiTimer: null, startTimer: null,
+    homeScroll: {},
+    upnext: [],
   };
+  SECTIONS.forEach((k) => { state.sec[k] = { sources: [], current: "all", loaded: false, loading: null, errors: [] }; });
 
   // ---------- pomocné ----------
   function setStatus(text) { $("status").textContent = text || ""; }
-
   function el(tag, cls, text) {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
     if (text != null) e.textContent = text;
     return e;
   }
-
   function img(src, cls) {
     const i = el("img", cls);
     i.alt = ""; i.loading = "lazy"; i.referrerPolicy = "no-referrer";
     if (src) i.src = src;
     return i;
   }
-
   function fmtTime(sec) {
     sec = Math.max(0, Math.floor(sec || 0));
     const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
     const ss = String(s).padStart(2, "0");
     return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
   }
-
   function isoDur(iso) {
     const m = /P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(iso || "");
     if (!m) return 0;
     return (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0);
   }
-
   function fmtViews(n) {
     if (n == null) return "";
     n = +n;
@@ -71,21 +74,17 @@
     if (n >= 1e3) return nf(n / 1e3) + " tis. zhlédnutí";
     return n + " zhlédnutí";
   }
-
   function fmtAgo(iso) {
     if (!iso) return "";
     const s = (Date.now() - new Date(iso).getTime()) / 1000;
-    const units = [
-      [31536000, "rokem", "lety"], [2592000, "měsícem", "měsíci"], [604800, "týdnem", "týdny"],
-      [86400, "dnem", "dny"], [3600, "hodinou", "hodinami"], [60, "minutou", "minutami"],
-    ];
+    const units = [[31536000, "rokem", "lety"], [2592000, "měsícem", "měsíci"], [604800, "týdnem", "týdny"],
+      [86400, "dnem", "dny"], [3600, "hodinou", "hodinami"], [60, "minutou", "minutami"]];
     for (const [sec, one, many] of units) {
       const n = Math.floor(s / sec);
       if (n >= 1) return n === 1 ? `před ${one}` : `před ${n} ${many}`;
     }
     return "právě teď";
   }
-
   function cacheGet(key) {
     try {
       const raw = localStorage.getItem("kv" + CACHE_VER + ":" + key);
@@ -96,9 +95,15 @@
     } catch (_) { return null; }
   }
   function cacheSet(key, v) {
-    try { localStorage.setItem("kv" + CACHE_VER + ":" + key, JSON.stringify({ t: Date.now(), v })); } catch (_) {}
+    const val = JSON.stringify({ t: Date.now(), v });
+    try { localStorage.setItem("kv" + CACHE_VER + ":" + key, val); }
+    catch (_) { // plná paměť: smazat starou mezipaměť a zkusit znovu
+      try {
+        Object.keys(localStorage).filter((k) => k.startsWith("kv")).forEach((k) => localStorage.removeItem(k));
+        localStorage.setItem("kv" + CACHE_VER + ":" + key, val);
+      } catch (_) {}
+    }
   }
-
   async function api(path, params) {
     const q = new URLSearchParams(Object.assign({ key: CFG.apiKey }, params));
     const res = await fetch(API + path + "?" + q.toString());
@@ -110,40 +115,72 @@
     }
     return body;
   }
+  function shuffle(a) {
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
 
-  // ---------- data ----------
-  async function resolveChannel(entry) {
-    entry = String(entry).trim();
-    const cacheKey = "ch:" + entry + ":" + (CFG.hideShorts ? 1 : 0);
+  // ---------- zdroje (kanály a playlisty) ----------
+  function parseEntry(entry) {
+    const [raw, label] = String(entry).split("|");
+    return { raw: raw.trim(), label: label ? label.trim() : "" };
+  }
+  const isPlaylist = (id) => /^(PL|OL|FL)[\w-]{10,}$/.test(id);
+
+  async function channelInfo(raw) {
+    const cacheKey = "ch:" + raw;
     const cached = cacheGet(cacheKey);
     if (cached) return cached;
-
     const params = { part: "snippet,contentDetails" };
-    if (/^UC[\w-]{22}$/.test(entry)) params.id = entry;
-    else params.forHandle = entry.startsWith("@") ? entry : "@" + entry;
-
+    if (/^UC[\w-]{22}$/.test(raw)) params.id = raw;
+    else params.forHandle = raw.startsWith("@") ? raw : "@" + raw;
     const data = await api("channels", params);
-    const item = data.items && data.items[0];
-    if (!item) throw new Error("Kanál nenalezen: " + entry);
-
-    const id = item.id, sn = item.snippet;
-    const ch = {
-      id,
-      title: sn.title,
-      thumb: (sn.thumbnails.medium || sn.thumbnails.default).url,
-      // UULF… = jen běžná videa (bez Shorts a živých vysílání), neoficiální → záloha UU…
-      playlists: CFG.hideShorts ? ["UULF" + id.slice(2), item.contentDetails.relatedPlaylists.uploads]
-                                : [item.contentDetails.relatedPlaylists.uploads],
+    const it = data.items && data.items[0];
+    if (!it) throw new Error("Kanál nenalezen: " + raw);
+    const info = {
+      id: it.id, title: it.snippet.title,
+      thumb: (it.snippet.thumbnails.medium || it.snippet.thumbnails.default).url,
+      uploads: it.contentDetails.relatedPlaylists.uploads,
     };
-    cacheSet(cacheKey, ch);
-    return ch;
+    cacheSet(cacheKey, info);
+    return info;
+  }
+
+  async function playlistInfo(id) {
+    const cacheKey = "pli:" + id;
+    const cached = cacheGet(cacheKey);
+    if (cached) return cached;
+    const data = await api("playlists", { part: "snippet", id });
+    const it = data.items && data.items[0];
+    if (!it) throw new Error("Playlist nenalezen: " + id);
+    let chThumb = "";
+    try { chThumb = (await channelInfo(it.snippet.channelId)).thumb; } catch (_) {}
+    const th = it.snippet.thumbnails || {};
+    const info = { id, title: it.snippet.title, channelTitle: it.snippet.channelTitle, thumb: chThumb || (th.medium || th.default || {}).url };
+    cacheSet(cacheKey, info);
+    return info;
+  }
+
+  async function resolveSource(entry, sec) {
+    const { raw, label } = parseEntry(entry);
+    if (isPlaylist(raw)) {
+      const p = await playlistInfo(raw);
+      return { key: raw, entry, sec, title: label || p.channelTitle || p.title, thumb: p.thumb, playlists: [raw], isPl: true };
+    }
+    const c = await channelInfo(raw);
+    const tail = c.id.slice(2);
+    let playlists;
+    if (sec === "shorts") playlists = ["UUSH" + tail];
+    else if (sec === "hudba" || CFG.hideShorts) playlists = ["UULF" + tail, c.uploads];
+    else playlists = [c.uploads];
+    return { key: c.id, entry, sec, title: label || c.title, thumb: c.thumb, playlists };
   }
 
   async function addDetails(vids) {
     for (let i = 0; i < vids.length; i += 50) {
       const chunk = vids.slice(i, i + 50);
       try {
-        const data = await api("videos", { part: "contentDetails,statistics,status", id: chunk.map((v) => v.id).join(",") });
+        const data = await api("videos", { part: "contentDetails,statistics,status,snippet", id: chunk.map((v) => v.id).join(",") });
         const map = {};
         (data.items || []).forEach((it) => { map[it.id] = it; });
         chunk.forEach((v) => {
@@ -151,143 +188,190 @@
           if (!it) { v.bad = true; return; }
           v.dur = isoDur(it.contentDetails.duration);
           v.views = it.statistics && it.statistics.viewCount;
+          v.owner = it.snippet && it.snippet.channelTitle;
           if (it.status && it.status.embeddable === false) v.bad = true;
+          if (it.snippet && it.snippet.liveBroadcastContent && it.snippet.liveBroadcastContent !== "none") v.bad = true;
         });
-      } catch (_) { /* detaily jsou jen kosmetika */ }
+      } catch (_) {}
     }
-    return vids.filter((v) => !v.bad);
+    return vids.filter((v) => !v.bad).map((v) => { delete v.bad; return v; });
   }
 
-  async function loadVideos(ch, more) {
-    if (ch.loaded && !more) return;
-    const cacheKey = "pl:" + ch.id + ":" + (CFG.hideShorts ? 1 : 0);
+  function registerVideos(src) {
+    src.videos = (src.videos || []).filter((v) => !blocked.has(v.id));
+    src.videos.forEach((v) => { v.src = src; state.allowed.add(v.id); });
+  }
+
+  async function loadVideos(src, more) {
+    const cacheKey = "pl:" + src.sec + ":" + src.key + ":" + (CFG.hideShorts ? 1 : 0);
     if (!more) {
       const cached = cacheGet(cacheKey);
-      if (cached) {
-        Object.assign(ch, cached, { loaded: true });
-        ch.videos.forEach((v) => { state.allowedIds.add(v.id); state.byId[v.id] = v; });
-        return;
-      }
+      if (cached) { src.videos = cached.videos; src.nextPage = cached.nextPage; src.playlists = cached.playlists; registerVideos(src); return; }
     }
-    while (ch.playlists.length) {
+    while (src.playlists.length) {
       try {
-        const params = { part: "snippet,status,contentDetails", playlistId: ch.playlists[0], maxResults: Math.min(50, CFG.videosPerPage || 50) };
-        if (more && ch.nextPage) params.pageToken = ch.nextPage;
+        const params = { part: "snippet,status,contentDetails", playlistId: src.playlists[0], maxResults: Math.min(50, CFG.videosPerPage || 50) };
+        if (more && src.nextPage) params.pageToken = src.nextPage;
         const data = await api("playlistItems", params);
         let vids = (data.items || [])
           .filter((it) => it.status && it.status.privacyStatus === "public")
           .map((it) => {
             const s = it.snippet, th = s.thumbnails || {};
             return {
-              id: s.resourceId.videoId,
-              title: s.title,
+              id: s.resourceId.videoId, title: s.title,
               thumb: (th.maxres || th.standard || th.high || th.medium || th.default || {}).url,
               date: (it.contentDetails && it.contentDetails.videoPublishedAt) || s.publishedAt,
-              channelId: ch.id,
             };
           });
         vids = await addDetails(vids);
-        ch.videos = more ? (ch.videos || []).concat(vids) : vids;
-        ch.nextPage = data.nextPageToken || null;
-        ch.loaded = true;
-        ch.videos.forEach((v) => { state.allowedIds.add(v.id); state.byId[v.id] = v; });
-        if (!more) cacheSet(cacheKey, { videos: ch.videos, nextPage: ch.nextPage, playlists: ch.playlists });
+        src.videos = more ? (src.videos || []).concat(vids) : vids;
+        src.nextPage = data.nextPageToken || null;
+        registerVideos(src);
+        if (!more) {
+          cacheSet(cacheKey, {
+            videos: src.videos.map((v) => ({ id: v.id, title: v.title, thumb: v.thumb, date: v.date, dur: v.dur, views: v.views, owner: v.owner })),
+            nextPage: src.nextPage, playlists: src.playlists,
+          });
+        }
         return;
       } catch (e) {
-        if (e.status === 404 && ch.playlists.length > 1) { ch.playlists.shift(); continue; }
+        if (e.status === 404 && src.playlists.length > 1) { src.playlists.shift(); continue; }
+        if (e.status === 404) { src.videos = []; return; } // např. kanál bez Shorts
         throw e;
       }
     }
   }
 
-  const chanOf = (v) => state.channels.find((c) => c.id === v.channelId) || {};
-
-  // ---------- domů ----------
-  function renderChips() {
-    const nav = $("chips");
-    nav.textContent = "";
-    const mk = (id, label, thumb) => {
-      const b = el("button", "chip" + (state.current === id ? " active" : ""));
-      b.type = "button";
-      if (thumb) b.append(img(thumb));
-      b.append(el("span", null, label));
-      b.addEventListener("click", () => selectChannel(id));
-      return b;
-    };
-    if (state.channels.length > 1) nav.append(mk("all", "Vše"));
-    state.channels.forEach((c) => nav.append(mk(c.id, c.title, c.thumb)));
+  function loadSection(sec) {
+    const S = state.sec[sec];
+    if (S.loading) return S.loading;
+    S.loading = (async () => {
+      const errors = [];
+      const res = await Promise.all(lists[sec].map((e) =>
+        resolveSource(e, sec).catch((err) => { errors.push(parseEntry(e).raw + ": " + err.message); return null; })));
+      S.sources = res.filter(Boolean);
+      await Promise.all(S.sources.map((s) => loadVideos(s).catch((err) => { s.videos = []; errors.push(s.title + ": " + err.message); })));
+      S.loaded = true;
+      S.errors = errors;
+    })();
+    return S.loading;
   }
 
+  // ---------- seznamy ----------
+  function allVideos(sec) { return state.sec[sec].sources.flatMap((s) => s.videos || []); }
+  function feedList(sec) {
+    const S = state.sec[sec];
+    if (S.current !== "all") {
+      const s = S.sources.find((x) => x.key === S.current);
+      return (s && s.videos) || [];
+    }
+    if (sec === "hudba") { // střídat interprety
+      const per = S.sources.map((s) => (s.videos || []).slice());
+      const out = [];
+      while (per.some((p) => p.length)) per.forEach((p) => { if (p.length) out.push(p.shift()); });
+      return out;
+    }
+    return allVideos(sec).sort((a, b) => (a.date < b.date ? 1 : -1));
+  }
+
+  // ---------- vykreslení ----------
+  function subLines(v) {
+    const owner = v.src && v.src.isPl ? (v.owner || v.src.title) : (v.src && v.src.title);
+    const stats = [fmtViews(v.views), fmtAgo(v.date)].filter(Boolean).join(" • ");
+    return [owner, stats].filter(Boolean);
+  }
   function thumbBox(v) {
     const t = el("div", "thumb");
     t.append(img(v.thumb));
     if (v.dur) t.append(el("span", "dur", fmtTime(v.dur)));
     return t;
   }
-
-  function subLine(v, withChannel) {
-    const parts = [];
-    if (withChannel) parts.push(chanOf(v).title);
-    const stats = [fmtViews(v.views), fmtAgo(v.date)].filter(Boolean).join(" • ");
-    if (stats) parts.push(stats);
-    return parts;
-  }
-
   function card(v) {
     const b = el("button", "card");
     b.type = "button";
     const below = el("div", "below");
-    const av = img(chanOf(v).thumb, "av");
     const txt = el("div", "txt");
     txt.append(el("h3", "vt", v.title));
-    subLine(v, true).forEach((line) => txt.append(el("div", "sub", line)));
-    below.append(av, txt);
+    subLines(v).forEach((l) => txt.append(el("div", "sub", l)));
+    below.append(img(v.src && v.src.thumb, "av"), txt);
     b.append(thumbBox(v), below);
     b.addEventListener("click", () => openVideo(v));
     return b;
   }
-
   function compactCard(v) {
     const b = el("button", "compact");
     b.type = "button";
     const txt = el("div", "txt");
     txt.append(el("h3", "vt", v.title));
-    subLine(v, true).forEach((line) => txt.append(el("div", "sub", line)));
+    subLines(v).forEach((l) => txt.append(el("div", "sub", l)));
     b.append(thumbBox(v), txt);
     b.addEventListener("click", () => openVideo(v));
     return b;
   }
 
-  function allVideos() {
-    return state.channels.flatMap((c) => c.videos || []).sort((a, b) => (a.date < b.date ? 1 : -1));
-  }
-
-  function currentList() {
-    if (state.current === "all") return allVideos();
-    const ch = state.channels.find((c) => c.id === state.current);
-    return (ch && ch.videos) || [];
+  function renderChips() {
+    const nav = $("chips");
+    nav.textContent = "";
+    const S = state.sec[state.tab];
+    const mk = (key, label, thumb) => {
+      const b = el("button", "chip" + (S.current === key ? " active" : ""));
+      b.type = "button";
+      if (thumb) b.append(img(thumb));
+      b.append(el("span", null, label));
+      b.addEventListener("click", () => { S.current = key; renderChips(); renderFeed(); window.scrollTo(0, 0); });
+      return b;
+    };
+    if (S.sources.length > 1) nav.append(mk("all", "Vše"));
+    S.sources.forEach((s) => nav.append(mk(s.key, s.title, s.thumb)));
   }
 
   function renderFeed() {
     const feed = $("feed");
     feed.textContent = "";
-    const list = currentList();
+    const sec = state.tab;
+    const S = state.sec[sec];
+    const list = feedList(sec);
     list.forEach((v) => feed.append(card(v)));
-    const ch = state.channels.find((c) => c.id === state.current);
-    $("more").classList.toggle("hidden", !(ch && ch.nextPage));
-    setStatus(list.length ? "" : "Tady zatím nic není.");
+    const s = S.sources.find((x) => x.key === S.current);
+    $("more").classList.toggle("hidden", !(s && s.nextPage));
+    let msg = list.length ? "" : (S.loaded ? "Tady zatím nic není." : "Načítám…");
+    if (S.errors.length) msg += (msg ? "\n" : "") + "Problém: " + S.errors.join("; ");
+    setStatus(msg);
   }
 
-  function selectChannel(id) {
-    state.current = id;
+  // ---------- záložky ----------
+  function renderTabs() {
+    const visible = SECTIONS.filter((k) => lists[k].length);
+    document.querySelectorAll("#tabs button").forEach((b) => {
+      b.classList.toggle("hidden", !lists[b.dataset.tab].length);
+      b.classList.toggle("active", b.dataset.tab === state.tab);
+    });
+    $("tabs").classList.toggle("hidden", visible.length < 2);
+    document.body.classList.toggle("has-tabs", visible.length >= 2);
+  }
+
+  async function switchTab(sec) {
+    if (!$("watch").classList.contains("hidden")) closePlayer(true);
+    if (state.tab !== "shorts") state.homeScroll[state.tab] = window.scrollY;
+    state.tab = sec;
+    renderTabs();
+    if (sec === "shorts") {
+      $("home").classList.add("hidden");
+      document.body.classList.add("shorts-mode");
+      $("watch").classList.remove("hidden");
+      $("sTitle").textContent = "Načítám…"; $("sChan").textContent = ""; $("sAvatar").removeAttribute("src");
+      await loadSection("shorts");
+      if (state.tab === "shorts") openShorts();
+      return;
+    }
+    $("home").classList.remove("hidden");
     renderChips();
     renderFeed();
-    window.scrollTo(0, 0);
-  }
-
-  function goHome() {
-    if (!$("watch").classList.contains("hidden")) closePlayer();
-    window.scrollTo(0, state.homeScroll);
+    window.scrollTo(0, state.homeScroll[sec] || 0);
+    if (!state.sec[sec].loaded) {
+      await loadSection(sec);
+      if (state.tab === sec && $("watch").classList.contains("hidden")) { renderChips(); renderFeed(); }
+    }
   }
 
   // ---------- přehrávač ----------
@@ -302,72 +386,78 @@
     return state.playerReady;
   }
 
-  function upNextFor(v) {
-    const ch = chanOf(v);
-    const own = (ch.videos || []);
-    const idx = own.findIndex((x) => x.id === v.id);
-    // nejdřív další videa ze stejného kanálu, pak zbytek
-    const sameCh = idx >= 0 ? own.slice(idx + 1).concat(own.slice(0, idx)) : own.filter((x) => x.id !== v.id);
-    const others = allVideos().filter((x) => x.channelId !== v.channelId);
-    return sameCh.slice(0, 12).concat(others.slice(0, 12));
-  }
-
-  function renderWatchMeta(v) {
-    const ch = chanOf(v);
-    $("vTitle").textContent = v.title;
-    $("vInfo").textContent = [fmtViews(v.views), fmtAgo(v.date)].filter(Boolean).join(" • ");
-    $("vAvatar").src = ch.thumb || "";
-    $("vChanName").textContent = ch.title || "";
-    const up = $("upnext");
-    up.textContent = "";
-    upNextFor(v).forEach((x) => up.append(compactCard(x)));
-  }
-
-  async function openVideo(v) {
-    if (!state.allowedIds.has(v.id)) return; // jen videa z povolených kanálů
-    if ($("watch").classList.contains("hidden")) state.homeScroll = window.scrollY;
-    state.playing = v;
-    $("home").classList.add("hidden");
-    $("watch").classList.remove("hidden");
-    $("backBtn").classList.remove("hidden");
-    $("endscreen").classList.add("hidden");
-    setPlaying(false);
-    renderWatchMeta(v);
-    window.scrollTo(0, 0);
-    tickReset();
+  async function playId(id) {
     await loadYTApi();
-
     if (!state.player) {
       state.player = new YT.Player("yt", {
-        videoId: v.id,
-        playerVars: {
-          autoplay: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3,
-          playsinline: 1, rel: 0, cc_load_policy: 0, origin: location.origin,
-        },
-        events: {
-          onReady: (e) => { e.target.playVideo(); ensureStarted(); },
-          onStateChange: onState,
-          onError: onError,
-        },
+        videoId: id,
+        playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3,
+          playsinline: 1, rel: 0, cc_load_policy: 0, origin: location.origin },
+        events: { onReady: (e) => { e.target.playVideo(); ensureStarted(); }, onStateChange: onState, onError: onError },
       });
     } else {
-      state.player.loadVideoById(v.id);
+      state.player.loadVideoById(id);
       ensureStarted();
     }
     clearInterval(state.timer);
     state.timer = setInterval(tick, 250);
   }
 
-  function closePlayer() {
+  function upNextFor(v) {
+    const sec = v.src.sec;
+    const own = v.src.videos || [];
+    const idx = own.findIndex((x) => x.id === v.id);
+    const same = idx >= 0 ? own.slice(idx + 1).concat(own.slice(0, idx)) : own.filter((x) => x.id !== v.id);
+    const others = feedList(sec).filter((x) => x.src !== v.src);
+    if (sec === "hudba") return shuffle(same.slice(0, 15).concat(others.slice(0, 30))).slice(0, 30);
+    return same.slice(0, 12).concat(others.slice(0, 12));
+  }
+
+  function renderWatchMeta(v) {
+    $("vTitle").textContent = v.title;
+    $("vInfo").textContent = [fmtViews(v.views), fmtAgo(v.date)].filter(Boolean).join(" • ");
+    $("vAvatar").src = v.src.thumb || "";
+    $("vChanName").textContent = v.src.title || "";
+    const up = $("upnext");
+    up.textContent = "";
+    state.upnext = upNextFor(v);
+    state.upnext.forEach((x) => up.append(compactCard(x)));
+  }
+
+  function showWatch() {
+    $("home").classList.add("hidden");
+    $("watch").classList.remove("hidden");
+    $("endscreen").classList.add("hidden");
+    $("stage").classList.remove("playing", "show-ui");
+  }
+
+  async function openVideo(v) {
+    if (!state.allowed.has(v.id) || blocked.has(v.id)) return;
+    if ($("watch").classList.contains("hidden")) state.homeScroll[state.tab] = window.scrollY;
+    document.body.classList.remove("shorts-mode");
+    $("backBtn").classList.remove("hidden");
+    state.playing = v;
+    showWatch();
+    renderWatchMeta(v);
+    window.scrollTo(0, 0);
+    tickReset();
+    await playId(v.id);
+  }
+
+  function closePlayer(silent) {
     clearInterval(state.timer);
     clearTimeout(state.startTimer);
     exitFs();
-    if (state.player && state.player.stopVideo) state.player.stopVideo();
+    if (state.player && state.player.stopVideo) try { state.player.stopVideo(); } catch (_) {}
     $("stage").classList.remove("passthrough", "playing", "show-ui");
     $("watch").classList.add("hidden");
-    $("home").classList.remove("hidden");
     $("backBtn").classList.add("hidden");
+    document.body.classList.remove("shorts-mode");
     state.playing = null;
+    if (!silent) {
+      $("home").classList.remove("hidden");
+      window.scrollTo(0, state.homeScroll[state.tab] || 0);
+    }
   }
 
   function ensureStarted() {
@@ -376,9 +466,7 @@
       const p = state.player;
       if (!p || !p.getPlayerState) return;
       const st = p.getPlayerState();
-      if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) {
-        $("stage").classList.add("passthrough");
-      }
+      if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) $("stage").classList.add("passthrough");
     }, 1500);
   }
 
@@ -390,13 +478,18 @@
 
   function onState(e) {
     const S = YT.PlayerState;
-    if (e.data === S.PLAYING) { setPlaying(true); $("endscreen").classList.add("hidden"); flashUi(); }
-    else if (e.data === S.ENDED) { setPlaying(false); exitFs(); showEndscreen(); }
+    if (e.data === S.PLAYING) { setPlaying(true); $("endscreen").classList.add("hidden"); if (!isShorts()) flashUi(); }
+    else if (e.data === S.ENDED) {
+      if (isShorts()) { state.player.seekTo(0, true); state.player.playVideo(); return; } // Shorts se opakují
+      if (state.playing && state.playing.src.sec === "hudba" && state.upnext.length) { openVideo(state.upnext[0]); return; } // hudba hraje dál
+      setPlaying(false); exitFs(); showEndscreen();
+    }
     else if (e.data === S.PAUSED || e.data === S.CUED) setPlaying(false);
   }
 
   function onError() {
     setPlaying(false);
+    if (isShorts()) { setTimeout(() => shortsGo(1), 400); return; }
     showEndscreen("Tohle video tady nejde pustit. Vyber jiné:");
   }
 
@@ -424,11 +517,12 @@
     if (!p || !p.getPlayerState) return;
     if (p.getPlayerState() === YT.PlayerState.PLAYING) p.pauseVideo();
     else { p.playVideo(); ensureStarted(); }
-    flashUi();
+    if (!isShorts()) flashUi();
   }
 
-  // klepnutí do videa: první ukáže ovládání, druhé (když je vidět) pauzne
   function onStageTap() {
+    if (state.swiped) { state.swiped = false; return; }
+    if (isShorts()) { togglePlay(); return; }
     const st = $("stage");
     if (st.classList.contains("playing") && !st.classList.contains("show-ui")) flashUi();
     else togglePlay();
@@ -446,7 +540,6 @@
     $("tDur").textContent = state.playing && state.playing.dur ? fmtTime(state.playing.dur) : "0:00";
     $("barFill").style.width = "0";
   }
-
   function tick() {
     const p = state.player;
     if (!p || !p.getDuration) return;
@@ -455,7 +548,6 @@
     if (d) $("tDur").textContent = fmtTime(d);
     $("barFill").style.width = d ? (100 * c / d) + "%" : "0";
   }
-
   function seekFromEvent(ev) {
     const p = state.player;
     if (!p || !p.getDuration) return;
@@ -464,6 +556,75 @@
     p.seekTo(frac * p.getDuration(), true);
     $("barFill").style.width = (frac * 100) + "%";
     flashUi();
+  }
+
+  // ---------- Shorts ----------
+  const isShorts = () => document.body.classList.contains("shorts-mode");
+
+  function openShorts() {
+    const per = state.sec.shorts.sources.map((s) => shuffle((s.videos || []).slice(0, 40)));
+    const list = [];
+    while (per.some((p) => p.length)) shuffle(per.filter((p) => p.length)).forEach((p) => list.push(p.shift()));
+    state.shortsList = list;
+    state.shortsIdx = 0;
+    if (!list.length) {
+      document.body.classList.remove("shorts-mode");
+      $("watch").classList.add("hidden");
+      $("home").classList.remove("hidden");
+      $("chips").textContent = ""; $("feed").textContent = ""; $("more").classList.add("hidden");
+      setStatus("Žádné Shorts. Přidejte kanály v rodičovském nastavení.");
+      return;
+    }
+    document.body.classList.add("shorts-mode");
+    showWatch();
+    $("backBtn").classList.add("hidden");
+    playShort();
+  }
+
+  function playShort() {
+    const v = state.shortsList[state.shortsIdx];
+    if (!v) return;
+    state.playing = v;
+    $("sAvatar").src = v.src.thumb || "";
+    $("sChan").textContent = v.src.title || "";
+    $("sTitle").textContent = v.title;
+    $("stage").classList.remove("playing");
+    playId(v.id);
+  }
+
+  function shortsGo(dir) {
+    const n = state.shortsList.length;
+    if (!n) return;
+    state.shortsIdx = (state.shortsIdx + dir + n) % n;
+    const st = $("stage");
+    st.classList.remove("slide-up", "slide-down"); void st.offsetWidth;
+    st.classList.add(dir > 0 ? "slide-up" : "slide-down");
+    playShort();
+  }
+
+  function setupSwipe() {
+    const area = $("stage");
+    let y0 = null, t0 = 0;
+    area.addEventListener("touchstart", (e) => { if (!isShorts()) return; y0 = e.touches[0].clientY; t0 = Date.now(); }, { passive: true });
+    area.addEventListener("touchmove", (e) => { if (isShorts()) e.preventDefault(); }, { passive: false });
+    area.addEventListener("touchend", (e) => {
+      if (!isShorts() || y0 == null) return;
+      const dy = e.changedTouches[0].clientY - y0;
+      y0 = null;
+      if (Math.abs(dy) > 50 && Date.now() - t0 < 800) {
+        state.swiped = true;
+        shortsGo(dy < 0 ? 1 : -1);
+        setTimeout(() => { state.swiped = false; }, 400);
+      }
+    });
+    let wheelLock = 0;
+    area.addEventListener("wheel", (e) => {
+      if (!isShorts() || Date.now() < wheelLock || Math.abs(e.deltaY) < 30) return;
+      wheelLock = Date.now() + 700;
+      shortsGo(e.deltaY > 0 ? 1 : -1);
+    }, { passive: true });
+    $("sUp").addEventListener("click", (e) => { e.stopPropagation(); shortsGo(-1); });
+    $("sDown").addEventListener("click", (e) => { e.stopPropagation(); shortsGo(1); });
   }
 
   // ---------- celá obrazovka ----------
@@ -489,7 +650,7 @@
   }
 
   // ---------- rodičovské nastavení ----------
-  const parent = { mode: "check", pin: "", first: "", list: [], longTimer: null, longFired: false };
+  const parent = { mode: "check", pin: "", first: "", sec: "videa", lists: null, longTimer: null, longFired: false };
 
   async function sha(text) {
     const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("kids-pin:" + text));
@@ -522,9 +683,8 @@
   }
 
   function openParent() {
+    if (state.player && state.player.pauseVideo) try { state.player.pauseVideo(); } catch (_) {}
     $("parent").classList.remove("hidden");
-    $("setView").classList.add("hidden");
-    $("pinView").classList.remove("hidden");
     startPin(localStorage.getItem(PIN_KEY) ? "check" : "new");
   }
   function closeParent() { $("parent").classList.add("hidden"); }
@@ -537,18 +697,15 @@
       : mode === "new" ? "Zvolte nový čtyřmístný PIN" : "Zadejte nový PIN ještě jednou";
     drawDots();
   }
-
   function drawDots() {
     $("pinDots").querySelectorAll("i").forEach((d, i) => d.classList.toggle("on", i < parent.pin.length));
   }
-
   function pinFail(msg) {
     const d = $("pinDots");
     d.classList.remove("shake"); void d.offsetWidth; d.classList.add("shake");
     parent.pin = ""; drawDots();
     if (msg) $("pinHint").textContent = msg;
   }
-
   async function pinComplete() {
     const pin = parent.pin;
     if (parent.mode === "check") {
@@ -556,12 +713,10 @@
       else pinFail("Špatný PIN, zkuste znovu");
     } else if (parent.mode === "new") {
       parent.first = pin; startPin("confirm");
-    } else {
-      if (pin === parent.first) { localStorage.setItem(PIN_KEY, await sha(pin)); openSettings(); }
-      else { startPin("new"); pinFail("PINy se neshodují, zvolte znovu"); }
-    }
+    } else if (pin === parent.first) {
+      localStorage.setItem(PIN_KEY, await sha(pin)); openSettings();
+    } else { startPin("new"); pinFail("PINy se neshodují, zvolte znovu"); }
   }
-
   function buildPinPad() {
     const pad = $("pinPad");
     ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"].forEach((k) => {
@@ -581,10 +736,17 @@
   function openSettings() {
     $("pinView").classList.add("hidden");
     $("setView").classList.remove("hidden");
-    parent.list = CFG.channels.slice();
+    if (!parent.lists) parent.lists = { videa: lists.videa.slice(), shorts: lists.shorts.slice(), hudba: lists.hudba.slice() };
     $("optShorts").checked = !!CFG.hideShorts;
+    selectSetSec(state.tab);
+  }
+
+  function selectSetSec(sec) {
+    parent.sec = sec;
+    document.querySelectorAll("#setTabs button").forEach((b) => b.classList.toggle("active", b.dataset.sec === sec));
     $("addInput").value = "";
     $("results").textContent = "";
+    $("addInput").placeholder = sec === "hudba" ? "Interpret, kanál nebo odkaz na playlist" : "Název kanálu, @handle nebo odkaz";
     renderSetList();
   }
 
@@ -592,8 +754,8 @@
     const r = el("div", "chrow");
     r.append(img(info.thumb));
     const nm = el("div", "nm");
-    nm.append(el("div", null, info.title || info.entry));
-    if (info.note) nm.append(el("small", null, info.note));
+    nm.append(el("div", null, info.title || ""));
+    nm.append(el("small", null, info.note || ""));
     r.append(nm);
     const b = el("button", "pill", btnLabel);
     b.type = "button";
@@ -602,34 +764,39 @@
     return r;
   }
 
-  async function renderSetList() {
+  function renderSetList() {
     const box = $("setList");
     box.textContent = "";
-    if (!parent.list.length) { box.append(el("p", "hint", "Zatím žádný kanál. Přidejte ho hledáním nahoře.")); return; }
-    for (const entry of parent.list) {
-      const known = state.channels.find((c) => c.id === entry);
-      let info = known ? { title: known.title, thumb: known.thumb } : { title: entry };
-      const row = chRow(info, "Odebrat", () => {
-        parent.list = parent.list.filter((x) => x !== entry);
+    const list = parent.lists[parent.sec];
+    if (!list.length) { box.append(el("p", "hint", "Zatím nic. Záložka se dětem nezobrazí, dokud sem něco nepřidáte.")); return; }
+    list.forEach((entry) => {
+      const { raw, label } = parseEntry(entry);
+      const row = chRow({ title: label || raw, note: isPlaylist(raw) ? "playlist" : "" }, "Odebrat", () => {
+        parent.lists[parent.sec] = parent.lists[parent.sec].filter((x) => x !== entry);
         renderSetList();
       });
       box.append(row);
-      if (!known) {
-        resolveChannel(entry).then((c) => {
-          row.querySelector("img").src = c.thumb;
-          row.querySelector(".nm div").textContent = c.title;
-        }).catch(() => { row.querySelector(".nm div").textContent = entry + " (nenalezen)"; });
-      }
-    }
+      (isPlaylist(raw) ? playlistInfo(raw).then((p) => ({ thumb: p.thumb, title: label || p.channelTitle, note: "playlist: " + p.title }))
+                       : channelInfo(raw).then((c) => ({ thumb: c.thumb, title: label || c.title, note: "" })))
+        .then((i) => {
+          row.querySelector("img").src = i.thumb || "";
+          row.querySelector(".nm div").textContent = i.title;
+          row.querySelector(".nm small").textContent = i.note;
+        })
+        .catch(() => { row.querySelector(".nm div").textContent = raw + " (nenalezeno)"; });
+    });
   }
 
-  function parseChannelInput(q) {
+  function parseInput(q) {
     q = q.trim();
-    let m = /youtube\.com\/channel\/(UC[\w-]{22})/i.exec(q);
-    if (m) return m[1];
+    let m = /[?&]list=([\w-]+)/.exec(q);
+    if (m && isPlaylist(m[1])) return { pl: m[1] };
+    if (isPlaylist(q)) return { pl: q };
+    m = /youtube\.com\/channel\/(UC[\w-]{22})/i.exec(q);
+    if (m) return { ch: m[1] };
     m = /youtube\.com\/(@[\w.\-]+)/i.exec(q);
-    if (m) return m[1];
-    if (/^UC[\w-]{22}$/.test(q) || /^@[\w.\-]+$/.test(q)) return q;
+    if (m) return { ch: m[1] };
+    if (/^UC[\w-]{22}$/.test(q) || /^@[\w.\-]+$/.test(q)) return { ch: q };
     return null;
   }
 
@@ -641,14 +808,17 @@
     box.append(el("p", "hint", "Hledám…"));
     let found = [];
     try {
-      const direct = parseChannelInput(q);
-      if (direct) {
-        const c = await resolveChannel(direct);
-        found = [{ id: c.id, title: c.title, thumb: c.thumb }];
+      const d = parseInput(q);
+      if (d && d.pl) {
+        const p = await playlistInfo(d.pl);
+        found = [{ entry: d.pl + "|" + p.channelTitle, title: p.channelTitle, note: "playlist: " + p.title, thumb: p.thumb }];
+      } else if (d && d.ch) {
+        const c = await channelInfo(d.ch);
+        found = [{ entry: c.id, title: c.title, thumb: c.thumb }];
       } else {
         const data = await api("search", { part: "snippet", type: "channel", q, maxResults: 8 });
         found = (data.items || []).map((it) => ({
-          id: it.snippet.channelId,
+          entry: it.snippet.channelId,
           title: it.snippet.channelTitle || it.snippet.title,
           thumb: ((it.snippet.thumbnails || {}).default || {}).url,
           note: it.snippet.description ? it.snippet.description.slice(0, 80) : "",
@@ -661,11 +831,11 @@
     }
     box.textContent = "";
     if (!found.length) { box.append(el("p", "hint", "Nic nenalezeno.")); return; }
+    const has = (entry) => parent.lists[parent.sec].some((x) => parseEntry(x).raw === parseEntry(entry).raw);
     found.forEach((c) => {
-      const already = parent.list.includes(c.id);
-      box.append(chRow(c, already ? "Přidáno" : "Přidat", (b) => {
-        if (parent.list.includes(c.id)) return;
-        parent.list.push(c.id);
+      box.append(chRow(c, has(c.entry) ? "Přidáno" : "Přidat", (b) => {
+        if (has(c.entry)) return;
+        parent.lists[parent.sec].push(c.entry);
         b.textContent = "Přidáno";
         renderSetList();
       }));
@@ -673,7 +843,7 @@
   }
 
   function saveSettings() {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ channels: parent.list, hideShorts: $("optShorts").checked }));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ sections: parent.lists, hideShorts: $("optShorts").checked }));
     location.reload();
   }
 
@@ -684,11 +854,23 @@
     $("setClose").addEventListener("click", saveSettings);
     $("addBtn").addEventListener("click", searchChannels);
     $("addInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); searchChannels(); } });
-    $("setReset").addEventListener("click", () => {
-      parent.list = DEFAULT_CHANNELS.slice();
-      renderSetList();
-    });
+    document.querySelectorAll("#setTabs button").forEach((b) => b.addEventListener("click", () => selectSetSec(b.dataset.sec)));
+    $("setReset").addEventListener("click", () => { parent.lists[parent.sec] = DEFAULTS[parent.sec].slice(); renderSetList(); });
     $("setPin").addEventListener("click", () => startPin("new"));
+    const box = $("presets");
+    Object.keys(CFG.presets || {}).forEach((name) => {
+      const b = el("button", "pill", name);
+      b.type = "button";
+      b.addEventListener("click", () => {
+        const p = CFG.presets[name];
+        SECTIONS.forEach((k) => { parent.lists[k] = (p[k] || []).slice(); });
+        renderSetList();
+        b.textContent = name + " ✓";
+        setTimeout(() => { b.textContent = name; }, 1500);
+      });
+      box.append(b);
+    });
+    box.classList.toggle("hidden", !Object.keys(CFG.presets || {}).length);
   }
 
   // ---------- start ----------
@@ -701,43 +883,40 @@
     $("centerBtn").addEventListener("click", (e) => { e.stopPropagation(); togglePlay(); });
     $("fsBtn").addEventListener("click", (e) => { e.stopPropagation(); toggleFs(); });
     $("bar").addEventListener("pointerdown", (e) => { e.stopPropagation(); seekFromEvent(e); });
-    $("backBtn").addEventListener("click", goHome);
-    $("logo").addEventListener("click", () => { if (!parent.longFired) goHome(); parent.longFired = false; });
-    setupParent();
+    $("backBtn").addEventListener("click", () => closePlayer());
+    $("logo").addEventListener("click", () => {
+      if (parent.longFired) { parent.longFired = false; return; }
+      if (!$("watch").classList.contains("hidden") && !isShorts()) closePlayer();
+    });
     $("vChannel").addEventListener("click", () => {
       const v = state.playing;
       if (!v) return;
       closePlayer();
-      selectChannel(v.channelId);
+      state.sec[state.tab].current = v.src.key;
+      renderChips(); renderFeed(); window.scrollTo(0, 0);
     });
+    document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
     document.addEventListener("fullscreenchange", onFsChange);
     document.addEventListener("webkitfullscreenchange", onFsChange);
     $("moreBtn").addEventListener("click", async () => {
-      const ch = state.channels.find((c) => c.id === state.current);
-      if (!ch) return;
+      const S = state.sec[state.tab];
+      const s = S.sources.find((x) => x.key === S.current);
+      if (!s) return;
       $("moreBtn").disabled = true;
-      try { await loadVideos(ch, true); renderFeed(); }
+      try { await loadVideos(s, true); renderFeed(); }
       catch (e) { setStatus("Nepodařilo se načíst další videa."); }
       finally { $("moreBtn").disabled = false; }
     });
     document.addEventListener("contextmenu", (e) => e.preventDefault());
+    setupParent();
+    setupSwipe();
 
     if (!CFG.apiKey || CFG.apiKey.startsWith("SEM_")) { setStatus("Chybí API klíč v souboru config.js."); return; }
-    if (!CFG.channels.length) { setStatus("V config.js není žádný kanál."); return; }
-
-    setStatus("Načítám…");
-    const errors = [];
-    const resolved = await Promise.all(
-      CFG.channels.map((c) => resolveChannel(c).catch((e) => { errors.push(c + ": " + e.message); return null; }))
-    );
-    state.channels = resolved.filter(Boolean);
-    await Promise.all(
-      state.channels.map((ch) => loadVideos(ch).catch((e) => { errors.push(ch.title + ": " + e.message); }))
-    );
-    state.current = state.channels.length > 1 ? "all" : (state.channels[0] || {}).id || "all";
-    renderChips();
-    renderFeed();
-    if (errors.length) setStatus(($("status").textContent ? $("status").textContent + "\n" : "") + "Problém: " + errors.join("; "));
+    const first = SECTIONS.find((k) => lists[k].length);
+    renderTabs();
+    if (!first) { setStatus("Žádné kanály. Otevřete rodičovské nastavení (5× klepnout na logo)."); return; }
+    await switchTab(first);
+    SECTIONS.filter((k) => k !== first && lists[k].length).forEach((k) => loadSection(k)); // ostatní na pozadí
   }
 
   init();

@@ -178,3 +178,49 @@ body.fs .stage { position: fixed; inset: 0; width: 100vw; height: 100vh; height:
 .toggle input { width: 20px; height: 20px; }
 .setfoot { display: flex; justify-content: space-between; margin-top: 8px; }
 .setfoot .link { margin: 0; }
+
+/* Spodní lišta */
+.tabs {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--bg);
+  border-top: 1px solid #222; display: flex; justify-content: space-around;
+  padding: 4px 0 calc(4px + env(safe-area-inset-bottom));
+}
+.tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; padding: 4px 0; color: var(--text); }
+.tabs button svg { width: 24px; height: 24px; }
+.tabs button:not(.active) svg { opacity: .9; }
+.tabs button.active span { font-weight: 700; }
+body.has-tabs #home, body.has-tabs #watch:not(.x) { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+body.fs .tabs { display: none; }
+
+/* Shorts */
+.sinfo, .snav { display: none; }
+body.shorts-mode .topbar { position: fixed; left: 0; right: 0; background: transparent; z-index: 40; }
+body.shorts-mode .meta, body.shorts-mode .upnext, body.shorts-mode .ui { display: none !important; }
+body.shorts-mode #watch { display: block; padding: 0; }
+body.shorts-mode .stage {
+  position: fixed; top: 0; bottom: calc(57px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  height: auto; width: min(100vw, calc((100vh - 57px) * 9 / 16)); aspect-ratio: auto; border-radius: 0;
+}
+body.shorts-mode:not(.has-tabs) .stage { bottom: 0; width: min(100vw, calc(100vh * 9 / 16)); }
+body.shorts-mode .stage.playing .shield { background: transparent; }
+body.shorts-mode .shield { background: rgba(0,0,0,.35); }
+body.shorts-mode .sinfo {
+  display: block; position: absolute; left: 0; right: 64px; bottom: 0; z-index: 5; pointer-events: none;
+  padding: 40px 14px 18px; background: linear-gradient(transparent, rgba(0,0,0,.6));
+}
+.srow { display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 15px; margin-bottom: 8px; }
+.srow img { width: 32px; height: 32px; border-radius: 50%; }
+.stitle { font-size: 14px; line-height: 20px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+body.shorts-mode .snav { display: flex; flex-direction: column; gap: 14px; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); z-index: 5; }
+.snav button { width: 48px; height: 48px; border-radius: 50%; background: rgba(40,40,40,.8); color: #fff; display: flex; align-items: center; justify-content: center; }
+.snav svg { width: 30px; height: 30px; }
+.stage.slide-up #yt { animation: sup .3s ease-out; }
+.stage.slide-down #yt { animation: sdown .3s ease-out; }
+@keyframes sup { from { transform: translateY(30%); opacity: .3; } to { transform: none; opacity: 1; } }
+@keyframes sdown { from { transform: translateY(-30%); opacity: .3; } to { transform: none; opacity: 1; } }
+
+/* Přepínač záložek v nastavení */
+.segs { display: flex; background: #121212; border-radius: 10px; padding: 3px; margin-bottom: 12px; }
+.segs button { flex: 1; height: 34px; border-radius: 8px; font-weight: 500; color: var(--text2); }
+.segs button.active { background: var(--bg3); color: var(--text); }
+.presets { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--text2); font-size: 14px; }
