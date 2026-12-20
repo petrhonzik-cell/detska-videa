@@ -181,6 +181,24 @@
     return a;
   }
 
+  // ---------- nově přidané kanály ----------
+  // Kdy byl kanál přidán: sdíleně v profiles.json (_added), u vlastních seznamů v zařízení.
+  const ADDED_KEY = "kids:added", NEW_DAYS = 14;
+  function localAdded() { try { return JSON.parse(localStorage.getItem(ADDED_KEY) || "{}"); } catch (_) { return {}; } }
+  function addedAt(entry) { return (profiles._added || {})[entry] || localAdded()[entry] || null; }
+  function isNew(entry) {
+    const d = addedAt(entry);
+    return !!d && Date.now() - Date.parse(d) < NEW_DAYS * 864e5;
+  }
+  // doplní datum přidání u položek, které ve starém seznamu nebyly; staré záznamy (>60 dní) zahodí
+  function markAdded(map, oldLists, newLists) {
+    const out = {}, now = new Date().toISOString().slice(0, 10);
+    Object.entries(map || {}).forEach(([k, d]) => { if (Date.now() - Date.parse(d) < 60 * 864e5) out[k] = d; });
+    const before = new Set(SECTIONS.flatMap((k) => (oldLists || {})[k] || []));
+    SECTIONS.forEach((k) => (newLists[k] || []).forEach((e) => { if (!before.has(e) && !out[e]) out[e] = now; }));
+    return out;
+  }
+
   // ---------- zdroje (kanály a playlisty) ----------
   function parseEntry(entry) {
     const [raw, label] = String(entry).split("|");
@@ -308,10 +326,15 @@
     if (S.loading) return S.loading;
     S.loading = (async () => {
       const errors = [];
-      const res = await Promise.all(lists[sec].map((e) =>
-        resolveSource(e, sec).catch((err) => { errors.push(parseEntry(e).raw + ": " + err.message); return null; })));
-      S.sources = res.filter(Boolean);
+      let entries = lists[sec];
+      // Shorts berou i kanály z Videí (jejich krátká videa), playlisty ne
+      if (sec === "shorts") entries = entries.concat(lists.videa.filter((e) => !isPlaylist(parseEntry(e).raw)));
+      const res = await Promise.all(entries.map((e) =>
+        resolveSource(e, sec).catch((err) => { if (lists[sec].includes(e)) errors.push(parseEntry(e).raw + ": " + err.message); return null; })));
+      const seen = new Set();
+      S.sources = res.filter((s) => s && !seen.has(s.key) && seen.add(s.key));
       await Promise.all(S.sources.map((s) => loadVideos(s).catch((err) => { s.videos = []; errors.push(s.title + ": " + err.message); })));
+      if (sec === "shorts") S.sources = S.sources.filter((s) => (s.videos || []).length);
       S.loaded = true;
       S.errors = errors;
     })();
@@ -328,11 +351,23 @@
     }
     // „Vše“: střídat kanály (od každého nejnovější), ať je hned vidět každý kanál
     // a velké kanály, které nahrávají denně, nepřeválcují ostatní.
-    if (!S.mixOrder || S.mixOrder.length !== S.sources.length) S.mixOrder = shuffle(S.sources.slice());
-    const per = S.mixOrder.map((s) => (s.videos || []).slice().sort((a, b) => (a.date < b.date ? 1 : -1)));
+    // Nově přidané kanály (posledních 14 dní) jdou první a mají v každém kole 3 videa.
+    ensureMix(S);
+    const per = S.mixOrder.map((s) => ({
+      n: isNew(s.entry) ? 3 : 1,
+      v: (s.videos || []).slice().sort((a, b) => (a.date < b.date ? 1 : -1)),
+    }));
     const out = [];
-    while (per.some((p) => p.length)) per.forEach((p) => { if (p.length) out.push(p.shift()); });
+    while (per.some((p) => p.v.length)) per.forEach((p) => out.push(...p.v.splice(0, p.n)));
     return out;
+  }
+  function ensureMix(S) {
+    if (!S.mixOrder || S.mixOrder.length !== S.sources.length) {
+      const fresh = S.sources.filter((s) => isNew(s.entry))
+        .sort((a, b) => (addedAt(a.entry) < addedAt(b.entry) ? 1 : -1));
+      S.mixOrder = fresh.concat(shuffle(S.sources.filter((s) => !isNew(s.entry))));
+    }
+    return S.mixOrder;
   }
 
   // ---------- vykreslení ----------
@@ -383,7 +418,8 @@
       return b;
     };
     if (S.sources.length > 1) nav.append(mk("all", "Vše"));
-    S.sources.forEach((s) => nav.append(mk(s.key, s.title, s.thumb)));
+    const order = ensureMix(S).filter((s) => isNew(s.entry));
+    order.concat(S.sources.filter((s) => !order.includes(s))).forEach((s) => nav.append(mk(s.key, s.title, s.thumb)));
   }
 
   function renderFeed() {
@@ -623,9 +659,15 @@
   const isShorts = () => document.body.classList.contains("shorts-mode");
 
   function openShorts() {
-    const per = state.sec.shorts.sources.map((s) => shuffle((s.videos || []).slice(0, 40)));
+    // náhodně, ale nově přidané kanály začínají a v každém kole dávají 2 videa
+    const per = state.sec.shorts.sources.map((s) => ({ n: isNew(s.entry) ? 2 : 1, v: shuffle((s.videos || []).slice(0, 40)) }));
     const list = [];
-    while (per.some((p) => p.length)) shuffle(per.filter((p) => p.length)).forEach((p) => list.push(p.shift()));
+    while (per.some((p) => p.v.length)) {
+      const round = shuffle(per.filter((p) => p.v.length));
+      round.sort((a, b) => b.n - a.n);
+      if (list.length) shuffle(round);
+      round.forEach((p) => list.push(...p.v.splice(0, p.n)));
+    }
     state.shortsList = list;
     state.shortsIdx = 0;
     if (!list.length) {
@@ -915,12 +957,14 @@
       if (changed) {
         if (!localStorage.getItem(TOKEN_KEY)) {
           // bez tokenu nejde sada změnit pro všechny: uložit jen pro toto zařízení
+          try { localStorage.setItem(ADDED_KEY, JSON.stringify(markAdded(localAdded(), profiles[parent.preset], parent.lists))); } catch (_) {}
           localStorage.setItem(SETTINGS_KEY, JSON.stringify({ sections: parent.lists, profile: null, hideShorts: hide }));
           msg.textContent = "Uloženo jen na tomto zařízení (synchronizace není zapnutá).";
           setTimeout(() => location.reload(), 1500);
           return;
         }
-        const next = Object.assign({}, profiles, { [parent.preset]: parent.lists });
+        const next = Object.assign({}, profiles, { [parent.preset]: parent.lists,
+          _added: markAdded(profiles._added, profiles[parent.preset], parent.lists) });
         msg.textContent = "Ukládám sadu " + parent.preset + " pro všechna zařízení…";
         $("setClose").disabled = true;
         try { await pushProfiles(next); }
@@ -929,6 +973,7 @@
         try { localStorage.setItem(PROFILES_CACHE, JSON.stringify(next)); } catch (_) {}
       }
     }
+    if (!parent.preset) try { localStorage.setItem(ADDED_KEY, JSON.stringify(markAdded(localAdded(), lists, parent.lists))); } catch (_) {}
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ sections: parent.lists, profile: parent.preset, hideShorts: hide }));
     location.reload();
   }
@@ -977,7 +1022,7 @@
   function buildPresetButtons() {
     const box = $("presets");
     box.querySelectorAll("button").forEach((b) => b.remove());
-    Object.keys(profiles).forEach((name) => {
+    Object.keys(profiles).filter((name) => !name.startsWith("_")).forEach((name) => {
       const b = el("button", "pill", name);
       b.type = "button";
       b.dataset.preset = name;
