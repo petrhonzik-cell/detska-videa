@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta name="theme-color" content="#1b1f3b">
+  <meta name="theme-color" content="#0f0f0f">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -12,48 +12,73 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-180.png">
-  <link rel="stylesheet" href="style.css?v=1797766212">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="style.css?v=1797766497">
   <title>Videa</title>
 </head>
 <body>
-  <!-- Hlavní obrazovka: kanály + videa -->
-  <main id="browse">
-    <header class="topbar">
-      <h1 id="appTitle">Videa</h1>
-    </header>
-    <nav id="channels" class="channels" aria-label="Kanály"></nav>
-    <section id="videos" class="grid" aria-live="polite"></section>
-    <div id="more" class="more hidden"><button id="moreBtn" type="button">Další videa</button></div>
+  <header class="topbar">
+    <button id="backBtn" class="iconbtn hidden" type="button" aria-label="Zpět">
+      <svg viewBox="0 0 24 24"><path d="M21 11H6.83l3.58-3.59L9 6l-6 6 6 6 1.41-1.41L6.83 13H21z"/></svg>
+    </button>
+    <button id="logo" class="logo" type="button">
+      <span class="logo-icon"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>
+      <span id="appTitle">Videa</span>
+    </button>
+  </header>
+
+  <!-- Domů -->
+  <main id="home">
+    <nav id="chips" class="chips" aria-label="Kanály"></nav>
+    <section id="feed" class="feed"></section>
+    <div id="more" class="more hidden"><button id="moreBtn" type="button">Načíst další</button></div>
     <p id="status" class="status"></p>
   </main>
 
-  <!-- Přehrávač -->
-  <section id="player" class="player hidden" aria-label="Přehrávač">
-    <div class="stage">
-      <div id="yt"></div>
-      <!-- Průhledná vrstva přes celé video: zachytí každé klepnutí,
-           takže se nedá kliknout na logo, název ani doporučená videa YouTube. -->
-      <div class="guard top"></div>
-      <div class="guard bottom"></div>
-      <div id="shield" class="shield">
-        <div id="bigPlay" class="bigplay" aria-hidden="true">▶</div>
+  <!-- Přehrávání -->
+  <main id="watch" class="hidden">
+    <div class="watch-main">
+      <div id="stage" class="stage">
+        <div id="yt"></div>
+        <!-- vrstvy přes video: nic z YouTube nejde rozkliknout -->
+        <div class="guard top"></div>
+        <div class="guard bottom"></div>
+        <div id="shield" class="shield"></div>
+        <div id="ui" class="ui">
+          <button id="centerBtn" class="center" type="button" aria-label="Přehrát/Pauza">
+            <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            <svg class="i-pause" viewBox="0 0 24 24"><path d="M6 19h4V5H6zm8-14v14h4V5z"/></svg>
+          </button>
+          <div class="bottom">
+            <div class="row">
+              <span class="time"><span id="tCur">0:00</span> / <span id="tDur">0:00</span></span>
+              <button id="fsBtn" class="iconbtn" type="button" aria-label="Celá obrazovka">
+                <svg class="i-fs" viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7zm-2-4h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z"/></svg>
+                <svg class="i-fsx" viewBox="0 0 24 24"><path d="M5 16h3v3h2v-5H5zm3-8H5v2h5V5H8zm6 11h2v-3h3v-2h-5zm2-11V5h-2v5h5V8z"/></svg>
+              </button>
+            </div>
+            <div id="bar" class="bar"><div class="track"><div id="barFill" class="fill"><span class="knob"></span></div></div></div>
+          </div>
+        </div>
+        <div id="endscreen" class="endscreen hidden">
+          <h2 id="endTitle">Další videa</h2>
+          <div id="endGrid" class="endgrid"></div>
+        </div>
       </div>
-      <!-- Po dohrání: naše vlastní nabídka dalších videí ze stejného kanálu -->
-      <div id="endscreen" class="endscreen hidden">
-        <h2>Co dál?</h2>
-        <div id="nextGrid" class="grid small"></div>
+      <div class="meta">
+        <h1 id="vTitle"></h1>
+        <div id="vInfo" class="info"></div>
+        <button id="vChannel" class="chanrow" type="button">
+          <img id="vAvatar" alt="" referrerpolicy="no-referrer">
+          <span id="vChanName"></span>
+        </button>
       </div>
     </div>
-    <div class="controls">
-      <button id="backBtn" type="button" class="ctl" aria-label="Zpět">✕</button>
-      <button id="playBtn" type="button" class="ctl" aria-label="Přehrát/Pauza">▶</button>
-      <span id="tCur" class="time">0:00</span>
-      <div id="bar" class="bar"><div id="barFill" class="fill"></div></div>
-      <span id="tDur" class="time">0:00</span>
-    </div>
-  </section>
+    <aside id="upnext" class="upnext"></aside>
+  </main>
 
-  <script src="config.js?v=1797766212"></script>
-  <script src="app.js?v=1797766212"></script>
+  <script src="config.js?v=1797766497"></script>
+  <script src="app.js?v=1797766497"></script>
 </body>
 </html>
