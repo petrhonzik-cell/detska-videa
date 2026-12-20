@@ -9,12 +9,12 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="YouTube">
-  <link rel="manifest" href="manifest.webmanifest?v=1797778149">
+  <link rel="manifest" href="manifest.webmanifest?v=1797784359">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icon-180.png?v=1797778149">
+  <link rel="apple-touch-icon" href="icon-180.png?v=1797784359">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Condensed:wght@700&display=swap">
-  <link rel="stylesheet" href="style.css?v=1797778149">
+  <link rel="stylesheet" href="style.css?v=1797784359">
   <title>YouTube</title>
 </head>
 <body>
@@ -110,6 +110,7 @@
           <button id="setClose" type="button" class="pill primary">Hotovo</button>
         </div>
         <div id="presets" class="presets"><span>Sada:</span></div>
+        <p id="editHint" class="hint small"></p>
         <div id="setTabs" class="segs">
           <button type="button" data-sec="videa">Domů</button>
           <button type="button" data-sec="shorts">Shorts</button>
@@ -124,13 +125,23 @@
         <label class="toggle"><input id="optShorts" type="checkbox"> Skrýt Shorts a živá vysílání</label>
         <div class="setfoot">
           <button id="setReset" type="button" class="link">Vrátit výchozí seznam</button>
+          <button id="syncToggle" type="button" class="link">Synchronizace</button>
           <button id="setPin" type="button" class="link">Změnit PIN</button>
         </div>
+        <div id="syncBox" class="syncbox hidden">
+          <p id="syncState" class="hint small"></p>
+          <div class="addrow">
+            <input id="syncToken" type="password" placeholder="GitHub token (github_pat_…)" autocomplete="off">
+            <button id="syncSave" type="button" class="pill">Uložit</button>
+          </div>
+          <button id="syncOff" type="button" class="link hidden">Vypnout synchronizaci na tomto zařízení</button>
+        </div>
+        <p id="syncMsg" class="hint small"></p>
       </div>
     </div>
   </div>
 
-  <script src="config.js?v=1797778149"></script>
-  <script src="app.js?v=1797778149"></script>
+  <script src="config.js?v=1797784359"></script>
+  <script src="app.js?v=1797784359"></script>
 </body>
 </html>

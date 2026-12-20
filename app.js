@@ -12,20 +12,76 @@
 
   // Nastavení uložené rodičem v tomto zařízení má přednost před config.js.
   const SETTINGS_KEY = "kids:settings", PIN_KEY = "kids:pin";
+  const TOKEN_KEY = "kids:ghtoken", PROFILES_CACHE = "kids:profiles";
+  const REPO = CFG.syncRepo || "petrhonzik-cell/detska-videa", PROFILES_FILE = "profiles.json";
   const state0 = { preset: null };
   const lists = { videa: DEFAULTS.videa.slice(), shorts: DEFAULTS.shorts.slice(), hudba: DEFAULTS.hudba.slice() };
+  let profiles = Object.assign({}, CFG.presets || {});
+  let saved = null;
   try {
-    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "null");
+    saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "null");
     if (saved) {
       if (Array.isArray(saved.channels)) lists.videa = saved.channels; // starší formát
       if (saved.sections) SECTIONS.forEach((k) => { if (Array.isArray(saved.sections[k])) lists[k] = saved.sections[k]; });
       if (typeof saved.hideShorts === "boolean") CFG.hideShorts = saved.hideShorts;
-      // Zařízení nastavené na sadu (Syn/Dcera) bere vždy aktuální obsah sady z config.js.
-      const pr = saved.preset && CFG.presets && CFG.presets[saved.preset];
-      if (pr) SECTIONS.forEach((k) => { lists[k] = (pr[k] || []).slice(); });
-      state0.preset = pr ? saved.preset : null;
     }
   } catch (_) {}
+
+  // Sady Syn/Dcera jsou v repozitáři (profiles.json): rodič je upraví ze svého telefonu
+  // a děti je dostanou při dalším spuštění appky.
+  async function fetchProfiles() {
+    const tries = [
+      () => fetch(`https://api.github.com/repos/${REPO}/contents/${PROFILES_FILE}?t=${Date.now()}`,
+        { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" }),
+      () => fetch(`https://raw.githubusercontent.com/${REPO}/main/${PROFILES_FILE}?t=${Date.now()}`, { cache: "no-store" }),
+      () => fetch(`${PROFILES_FILE}?t=${Date.now()}`, { cache: "no-store" }),
+    ];
+    for (const t of tries) {
+      try {
+        const r = await t();
+        if (!r.ok) continue;
+        const j = await r.json();
+        if (j && typeof j === "object" && Object.keys(j).length) {
+          try { localStorage.setItem(PROFILES_CACHE, JSON.stringify(j)); } catch (_) {}
+          return j;
+        }
+      } catch (_) {}
+    }
+    try { const j = JSON.parse(localStorage.getItem(PROFILES_CACHE) || "null"); if (j) return j; } catch (_) {}
+    return Object.assign({}, CFG.presets || {});
+  }
+
+  function applyProfile() {
+    const name = saved && (saved.profile || saved.preset);
+    const pr = name && profiles[name];
+    if (pr) SECTIONS.forEach((k) => { lists[k] = (pr[k] || []).slice(); });
+    state0.preset = pr ? name : null;
+  }
+
+  function b64utf8(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = "";
+    bytes.forEach((b) => { bin += String.fromCharCode(b); });
+    return btoa(bin);
+  }
+
+  async function pushProfiles(newProfiles) {
+    const tok = localStorage.getItem(TOKEN_KEY);
+    if (!tok) throw new Error("chybí token");
+    const url = `https://api.github.com/repos/${REPO}/contents/${PROFILES_FILE}`;
+    const h = { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json" };
+    let sha;
+    const g = await fetch(url + "?t=" + Date.now(), { headers: h, cache: "no-store" });
+    if (g.ok) sha = (await g.json()).sha;
+    else if (g.status !== 404) throw new Error("GitHub " + g.status + (g.status === 401 ? " (neplatný token)" : ""));
+    const body = { message: "Úprava kanálů z appky", content: b64utf8(JSON.stringify(newProfiles, null, 2) + "\n") };
+    if (sha) body.sha = sha;
+    const r = await fetch(url, { method: "PUT", headers: h, body: JSON.stringify(body) });
+    if (!r.ok) {
+      const e = await r.json().catch(() => ({}));
+      throw new Error("GitHub " + r.status + (e.message ? ": " + e.message : ""));
+    }
+  }
   const blocked = new Set(CFG.blockedVideos || []);
 
   const API = "https://www.googleapis.com/youtube/v3/";
@@ -770,7 +826,10 @@
   }
 
   function renderSetList() {
-    document.querySelectorAll("#presets button").forEach((b) => b.classList.toggle("primary", b.dataset.preset === parent.preset));
+    document.querySelectorAll("#presets button").forEach((b) => b.classList.toggle("primary", b.dataset.preset === (parent.preset || "")));
+    $("editHint").textContent = parent.preset
+      ? "Upravujete sadu " + parent.preset + ". Platí pro všechna zařízení s touto sadou."
+      : "Upravujete seznam jen pro toto zařízení.";
     const box = $("setList");
     box.textContent = "";
     const list = parent.lists[parent.sec];
@@ -779,7 +838,6 @@
       const { raw, label } = parseEntry(entry);
       const row = chRow({ title: label || raw, note: isPlaylist(raw) ? "playlist" : "" }, "Odebrat", () => {
         parent.lists[parent.sec] = parent.lists[parent.sec].filter((x) => x !== entry);
-        parent.preset = null;
         renderSetList();
       });
       box.append(row);
@@ -843,16 +901,60 @@
       box.append(chRow(c, has(c.entry) ? "Přidáno" : "Přidat", (b) => {
         if (has(c.entry)) return;
         parent.lists[parent.sec].push(c.entry);
-        parent.preset = null;
         b.textContent = "Přidáno";
         renderSetList();
       }));
     });
   }
 
-  function saveSettings() {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ sections: parent.lists, preset: parent.preset, hideShorts: $("optShorts").checked }));
+  async function saveSettings() {
+    const msg = $("syncMsg");
+    const hide = $("optShorts").checked;
+    if (parent.preset) {
+      const changed = SECTIONS.some((k) => JSON.stringify(parent.lists[k]) !== JSON.stringify((profiles[parent.preset] || {})[k] || []));
+      if (changed) {
+        if (!localStorage.getItem(TOKEN_KEY)) {
+          // bez tokenu nejde sada změnit pro všechny: uložit jen pro toto zařízení
+          localStorage.setItem(SETTINGS_KEY, JSON.stringify({ sections: parent.lists, profile: null, hideShorts: hide }));
+          msg.textContent = "Uloženo jen na tomto zařízení (synchronizace není zapnutá).";
+          setTimeout(() => location.reload(), 1500);
+          return;
+        }
+        const next = Object.assign({}, profiles, { [parent.preset]: parent.lists });
+        msg.textContent = "Ukládám sadu " + parent.preset + " pro všechna zařízení…";
+        $("setClose").disabled = true;
+        try { await pushProfiles(next); }
+        catch (e) { msg.textContent = "Nepodařilo se uložit: " + e.message; $("setClose").disabled = false; return; }
+        profiles = next;
+        try { localStorage.setItem(PROFILES_CACHE, JSON.stringify(next)); } catch (_) {}
+      }
+    }
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ sections: parent.lists, profile: parent.preset, hideShorts: hide }));
     location.reload();
+  }
+
+  function setupSync() {
+    const st = () => {
+      const on = !!localStorage.getItem(TOKEN_KEY);
+      $("syncState").textContent = on ? "Zapnutá: změny sad Syn/Dcera se uloží pro všechna zařízení." : "Vypnutá: změny platí jen pro toto zařízení.";
+      $("syncOff").classList.toggle("hidden", !on);
+    };
+    $("syncToggle").addEventListener("click", () => { $("syncBox").classList.toggle("hidden"); st(); });
+    $("syncSave").addEventListener("click", async () => {
+      const tok = $("syncToken").value.trim();
+      if (!tok) return;
+      $("syncState").textContent = "Ověřuji token…";
+      try {
+        const r = await fetch(`https://api.github.com/repos/${REPO}`, { headers: { Authorization: "Bearer " + tok } });
+        const j = await r.json();
+        if (!r.ok) throw new Error(r.status === 401 ? "neplatný token" : "GitHub " + r.status);
+        if (!j.permissions || !j.permissions.push) throw new Error("token nemá právo zápisu do repozitáře");
+        localStorage.setItem(TOKEN_KEY, tok);
+        $("syncToken").value = "";
+        st();
+      } catch (e) { $("syncState").textContent = "Token nefunguje: " + e.message; }
+    });
+    $("syncOff").addEventListener("click", () => { localStorage.removeItem(TOKEN_KEY); st(); });
   }
 
   function setupParent() {
@@ -863,15 +965,24 @@
     $("addBtn").addEventListener("click", searchChannels);
     $("addInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); searchChannels(); } });
     document.querySelectorAll("#setTabs button").forEach((b) => b.addEventListener("click", () => selectSetSec(b.dataset.sec)));
-    $("setReset").addEventListener("click", () => { parent.lists[parent.sec] = DEFAULTS[parent.sec].slice(); parent.preset = null; renderSetList(); });
+    $("setReset").addEventListener("click", () => {
+      const src = parent.preset && CFG.presets && CFG.presets[parent.preset] ? CFG.presets[parent.preset] : DEFAULTS;
+      parent.lists[parent.sec] = (src[parent.sec] || []).slice(); renderSetList();
+    });
     $("setPin").addEventListener("click", () => startPin("new"));
+    setupSync();
+    buildPresetButtons();
+  }
+
+  function buildPresetButtons() {
     const box = $("presets");
-    Object.keys(CFG.presets || {}).forEach((name) => {
+    box.querySelectorAll("button").forEach((b) => b.remove());
+    Object.keys(profiles).forEach((name) => {
       const b = el("button", "pill", name);
       b.type = "button";
       b.dataset.preset = name;
       b.addEventListener("click", () => {
-        const p = CFG.presets[name];
+        const p = profiles[name];
         SECTIONS.forEach((k) => { parent.lists[k] = (p[k] || []).slice(); });
         parent.preset = name;
         renderSetList();
@@ -880,7 +991,11 @@
       });
       box.append(b);
     });
-    box.classList.toggle("hidden", !Object.keys(CFG.presets || {}).length);
+    const own = el("button", "pill", "Jen toto zařízení");
+    own.type = "button";
+    own.dataset.preset = "";
+    own.addEventListener("click", () => { parent.preset = null; renderSetList(); });
+    box.append(own);
   }
 
   // ---------- start ----------
@@ -922,6 +1037,16 @@
     setupSwipe();
 
     if (!CFG.apiKey || CFG.apiKey.startsWith("SEM_")) { setStatus("Chybí API klíč v souboru config.js."); return; }
+    if (saved && (saved.profile || saved.preset)) {
+      const cached = (() => { try { return JSON.parse(localStorage.getItem(PROFILES_CACHE) || "null"); } catch (_) { return null; } })();
+      if (cached) { profiles = cached; applyProfile(); }
+      // čerstvé sady stáhnout max. 4 s, jinak jet z mezipaměti
+      const fresh = await Promise.race([fetchProfiles(), new Promise((r) => setTimeout(() => r(null), 4000))]);
+      if (fresh) { profiles = fresh; applyProfile(); }
+    } else {
+      fetchProfiles().then((p) => { profiles = p; buildPresetButtons(); });
+    }
+    buildPresetButtons();
     const first = SECTIONS.find((k) => lists[k].length);
     renderTabs();
     if (!first) { setStatus("Žádné kanály. Otevřete rodičovské nastavení (5× klepnout na logo)."); return; }
