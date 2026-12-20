@@ -270,13 +270,13 @@
       const s = S.sources.find((x) => x.key === S.current);
       return (s && s.videos) || [];
     }
-    if (sec === "hudba") { // střídat interprety
-      const per = S.sources.map((s) => (s.videos || []).slice());
-      const out = [];
-      while (per.some((p) => p.length)) per.forEach((p) => { if (p.length) out.push(p.shift()); });
-      return out;
-    }
-    return allVideos(sec).sort((a, b) => (a.date < b.date ? 1 : -1));
+    // „Vše“: střídat kanály (od každého nejnovější), ať je hned vidět každý kanál
+    // a velké kanály, které nahrávají denně, nepřeválcují ostatní.
+    if (!S.mixOrder || S.mixOrder.length !== S.sources.length) S.mixOrder = shuffle(S.sources.slice());
+    const per = S.mixOrder.map((s) => (s.videos || []).slice().sort((a, b) => (a.date < b.date ? 1 : -1)));
+    const out = [];
+    while (per.some((p) => p.length)) per.forEach((p) => { if (p.length) out.push(p.shift()); });
+    return out;
   }
 
   // ---------- vykreslení ----------
