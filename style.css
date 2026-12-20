@@ -229,10 +229,12 @@ body.shorts-mode .snav { display: flex; flex-direction: column; gap: 14px; posit
 .syncbox { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 12px; }
 
 .endscreen .sub { color: #aaa; }
-/* Shorts zůstávají tmavé jako v YouTube */
-body.shorts-mode { background: #000; color: #fff; }
-body.shorts-mode .topbar { color: #fff; }
-body.shorts-mode .tabs { background: #0f0f0f; color: #fff; border-top-color: #222; }
+/* Shorts ve světlém vzhledu: bílé lišty a pozadí, video uprostřed */
+body.shorts-mode { background: var(--bg); color: var(--text); }
+body.shorts-mode .topbar { background: var(--bg); color: var(--text); }
+body.shorts-mode .stage { top: calc(56px + env(safe-area-inset-top)); border-radius: 12px; width: min(100vw, calc((100vh - 113px) * 9 / 16)); }
+body.shorts-mode:not(.has-tabs) .stage { width: min(100vw, calc((100vh - 56px) * 9 / 16)); }
+body.shorts-mode .sinfo { color: #fff; }
 body.fs { background: #000; }
 .ptr { height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; color: var(--text2); font-size: 24px; transition: height .15s; }
 .ptr.ready span { color: var(--text); transform: rotate(180deg); display: inline-block; transition: transform .2s; }
