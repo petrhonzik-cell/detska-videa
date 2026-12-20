@@ -22,6 +22,7 @@ window.KIDS_CONFIG = {
     // Pro dceru
     "@h2o.official",           // H2O: mořské panny (seriál pro starší děti)
     "@barbie",                 // Barbie, oficiální kanál
+    "@netflixfamily",          // Netflix Family: oficiální klipy (i KPop Demon Hunters)
     // Pro syna
     "@rollingballsplay",       // hraní Going Balls a dalších kuličkových her
     // "@RobinsHoodFamily",    // česká rodina, výzvy a výlety (neověřeno)
@@ -79,7 +80,7 @@ window.KIDS_CONFIG = {
               "PLZzG6dvHC4oa2qp2wXI9glVcrHBY2VrOa|Svěrák a Uhlíř", "@SuperSimpleSongs"],
     },
     Dcera: {
-      videa: ["@h2o.official", "@barbie", "@AforAdley", "@KidsDianaShow", "@MarkRober", "UCUrRKIjILjQEIsAnQQKuikw"],
+      videa: ["@netflixfamily", "@h2o.official", "@barbie", "@AforAdley", "@KidsDianaShow", "@MarkRober", "UCUrRKIjILjQEIsAnQQKuikw"],
       shorts: ["@ArtforKidsHub", "@RedTedArt", "@MisterMaker", "@KyleeMakesIt", "@barbie", "@LEGO"],
       hudba: ["PLIx2W_gDlNxew8dgSdMn-s-T9noRgJEMA|HUNTR/X", "@DisneyMusicVEVO", "PLS0lOD11tBQs|KIDZ BOP",
               "PLsvoYlzBrLFAJd4hNQSHw1lYjDKeQB_iU|Coldplay", "PLkmgvxwG9-dWpEWEbKAt30CW2prKH2wQE|Míša Růžičková",

@@ -12,6 +12,7 @@
 
   // Nastavení uložené rodičem v tomto zařízení má přednost před config.js.
   const SETTINGS_KEY = "kids:settings", PIN_KEY = "kids:pin";
+  const state0 = { preset: null };
   const lists = { videa: DEFAULTS.videa.slice(), shorts: DEFAULTS.shorts.slice(), hudba: DEFAULTS.hudba.slice() };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "null");
@@ -19,6 +20,10 @@
       if (Array.isArray(saved.channels)) lists.videa = saved.channels; // starší formát
       if (saved.sections) SECTIONS.forEach((k) => { if (Array.isArray(saved.sections[k])) lists[k] = saved.sections[k]; });
       if (typeof saved.hideShorts === "boolean") CFG.hideShorts = saved.hideShorts;
+      // Zařízení nastavené na sadu (Syn/Dcera) bere vždy aktuální obsah sady z config.js.
+      const pr = saved.preset && CFG.presets && CFG.presets[saved.preset];
+      if (pr) SECTIONS.forEach((k) => { lists[k] = (pr[k] || []).slice(); });
+      state0.preset = pr ? saved.preset : null;
     }
   } catch (_) {}
   const blocked = new Set(CFG.blockedVideos || []);
@@ -650,7 +655,7 @@
   }
 
   // ---------- rodičovské nastavení ----------
-  const parent = { mode: "check", pin: "", first: "", sec: "videa", lists: null, longTimer: null, longFired: false };
+  const parent = { preset: null, mode: "check", pin: "", first: "", sec: "videa", lists: null, longTimer: null, longFired: false };
 
   async function sha(text) {
     const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("kids-pin:" + text));
@@ -736,7 +741,7 @@
   function openSettings() {
     $("pinView").classList.add("hidden");
     $("setView").classList.remove("hidden");
-    if (!parent.lists) parent.lists = { videa: lists.videa.slice(), shorts: lists.shorts.slice(), hudba: lists.hudba.slice() };
+    if (!parent.lists) { parent.lists = { videa: lists.videa.slice(), shorts: lists.shorts.slice(), hudba: lists.hudba.slice() }; parent.preset = state0.preset; }
     $("optShorts").checked = !!CFG.hideShorts;
     selectSetSec(state.tab);
   }
@@ -765,6 +770,7 @@
   }
 
   function renderSetList() {
+    document.querySelectorAll("#presets button").forEach((b) => b.classList.toggle("primary", b.dataset.preset === parent.preset));
     const box = $("setList");
     box.textContent = "";
     const list = parent.lists[parent.sec];
@@ -773,6 +779,7 @@
       const { raw, label } = parseEntry(entry);
       const row = chRow({ title: label || raw, note: isPlaylist(raw) ? "playlist" : "" }, "Odebrat", () => {
         parent.lists[parent.sec] = parent.lists[parent.sec].filter((x) => x !== entry);
+        parent.preset = null;
         renderSetList();
       });
       box.append(row);
@@ -836,6 +843,7 @@
       box.append(chRow(c, has(c.entry) ? "Přidáno" : "Přidat", (b) => {
         if (has(c.entry)) return;
         parent.lists[parent.sec].push(c.entry);
+        parent.preset = null;
         b.textContent = "Přidáno";
         renderSetList();
       }));
@@ -843,7 +851,7 @@
   }
 
   function saveSettings() {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ sections: parent.lists, hideShorts: $("optShorts").checked }));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ sections: parent.lists, preset: parent.preset, hideShorts: $("optShorts").checked }));
     location.reload();
   }
 
@@ -855,15 +863,17 @@
     $("addBtn").addEventListener("click", searchChannels);
     $("addInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); searchChannels(); } });
     document.querySelectorAll("#setTabs button").forEach((b) => b.addEventListener("click", () => selectSetSec(b.dataset.sec)));
-    $("setReset").addEventListener("click", () => { parent.lists[parent.sec] = DEFAULTS[parent.sec].slice(); renderSetList(); });
+    $("setReset").addEventListener("click", () => { parent.lists[parent.sec] = DEFAULTS[parent.sec].slice(); parent.preset = null; renderSetList(); });
     $("setPin").addEventListener("click", () => startPin("new"));
     const box = $("presets");
     Object.keys(CFG.presets || {}).forEach((name) => {
       const b = el("button", "pill", name);
       b.type = "button";
+      b.dataset.preset = name;
       b.addEventListener("click", () => {
         const p = CFG.presets[name];
         SECTIONS.forEach((k) => { parent.lists[k] = (p[k] || []).slice(); });
+        parent.preset = name;
         renderSetList();
         b.textContent = name + " ✓";
         setTimeout(() => { b.textContent = name; }, 1500);
