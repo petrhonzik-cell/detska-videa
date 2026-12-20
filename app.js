@@ -6,6 +6,14 @@
     { apiKey: "", channels: [], hideShorts: true, videosPerPage: 50, cacheHours: 6, title: "Videa" },
     window.KIDS_CONFIG || {}
   );
+  // Nastavení uložené rodičem přímo v tomto zařízení má přednost před config.js.
+  const SETTINGS_KEY = "kids:settings", PIN_KEY = "kids:pin";
+  const DEFAULT_CHANNELS = CFG.channels.slice();
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "null");
+    if (saved && Array.isArray(saved.channels)) CFG.channels = saved.channels;
+    if (saved && typeof saved.hideShorts === "boolean") CFG.hideShorts = saved.hideShorts;
+  } catch (_) {}
   const API = "https://www.googleapis.com/youtube/v3/";
   const CACHE_VER = "2";
   const $ = (id) => document.getElementById(id);
@@ -106,7 +114,7 @@
   // ---------- data ----------
   async function resolveChannel(entry) {
     entry = String(entry).trim();
-    const cacheKey = "ch:" + entry;
+    const cacheKey = "ch:" + entry + ":" + (CFG.hideShorts ? 1 : 0);
     const cached = cacheGet(cacheKey);
     if (cached) return cached;
 
@@ -480,6 +488,195 @@
     if (!document.fullscreenElement && !document.webkitFullscreenElement) document.body.classList.remove("fs");
   }
 
+  // ---------- rodičovské nastavení ----------
+  const parent = { mode: "check", pin: "", first: "", list: [], longTimer: null, longFired: false };
+
+  async function sha(text) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("kids-pin:" + text));
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  function setupLongPress() {
+    const logo = $("logo");
+    const cancel = () => clearTimeout(parent.longTimer);
+    logo.addEventListener("pointerdown", () => {
+      parent.longFired = false;
+      cancel();
+      parent.longTimer = setTimeout(() => { parent.longFired = true; openParent(); }, 3000);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => logo.addEventListener(ev, cancel));
+  }
+
+  function openParent() {
+    $("parent").classList.remove("hidden");
+    $("setView").classList.add("hidden");
+    $("pinView").classList.remove("hidden");
+    startPin(localStorage.getItem(PIN_KEY) ? "check" : "new");
+  }
+  function closeParent() { $("parent").classList.add("hidden"); }
+
+  function startPin(mode) {
+    parent.mode = mode; parent.pin = "";
+    $("pinView").classList.remove("hidden");
+    $("setView").classList.add("hidden");
+    $("pinHint").textContent = mode === "check" ? "Zadejte PIN"
+      : mode === "new" ? "Zvolte nový čtyřmístný PIN" : "Zadejte nový PIN ještě jednou";
+    drawDots();
+  }
+
+  function drawDots() {
+    $("pinDots").querySelectorAll("i").forEach((d, i) => d.classList.toggle("on", i < parent.pin.length));
+  }
+
+  function pinFail(msg) {
+    const d = $("pinDots");
+    d.classList.remove("shake"); void d.offsetWidth; d.classList.add("shake");
+    parent.pin = ""; drawDots();
+    if (msg) $("pinHint").textContent = msg;
+  }
+
+  async function pinComplete() {
+    const pin = parent.pin;
+    if (parent.mode === "check") {
+      if ((await sha(pin)) === localStorage.getItem(PIN_KEY)) openSettings();
+      else pinFail("Špatný PIN, zkuste znovu");
+    } else if (parent.mode === "new") {
+      parent.first = pin; startPin("confirm");
+    } else {
+      if (pin === parent.first) { localStorage.setItem(PIN_KEY, await sha(pin)); openSettings(); }
+      else { startPin("new"); pinFail("PINy se neshodují, zvolte znovu"); }
+    }
+  }
+
+  function buildPinPad() {
+    const pad = $("pinPad");
+    ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"].forEach((k) => {
+      const b = el("button", null, k);
+      b.type = "button";
+      if (!k) b.style.visibility = "hidden";
+      b.addEventListener("click", () => {
+        if (k === "⌫") parent.pin = parent.pin.slice(0, -1);
+        else if (parent.pin.length < 4) parent.pin += k;
+        drawDots();
+        if (parent.pin.length === 4) setTimeout(pinComplete, 120);
+      });
+      pad.append(b);
+    });
+  }
+
+  function openSettings() {
+    $("pinView").classList.add("hidden");
+    $("setView").classList.remove("hidden");
+    parent.list = CFG.channels.slice();
+    $("optShorts").checked = !!CFG.hideShorts;
+    $("addInput").value = "";
+    $("results").textContent = "";
+    renderSetList();
+  }
+
+  function chRow(info, btnLabel, onBtn) {
+    const r = el("div", "chrow");
+    r.append(img(info.thumb));
+    const nm = el("div", "nm");
+    nm.append(el("div", null, info.title || info.entry));
+    if (info.note) nm.append(el("small", null, info.note));
+    r.append(nm);
+    const b = el("button", "pill", btnLabel);
+    b.type = "button";
+    b.addEventListener("click", () => onBtn(b));
+    r.append(b);
+    return r;
+  }
+
+  async function renderSetList() {
+    const box = $("setList");
+    box.textContent = "";
+    if (!parent.list.length) { box.append(el("p", "hint", "Zatím žádný kanál. Přidejte ho hledáním nahoře.")); return; }
+    for (const entry of parent.list) {
+      const known = state.channels.find((c) => c.id === entry);
+      let info = known ? { title: known.title, thumb: known.thumb } : { title: entry };
+      const row = chRow(info, "Odebrat", () => {
+        parent.list = parent.list.filter((x) => x !== entry);
+        renderSetList();
+      });
+      box.append(row);
+      if (!known) {
+        resolveChannel(entry).then((c) => {
+          row.querySelector("img").src = c.thumb;
+          row.querySelector(".nm div").textContent = c.title;
+        }).catch(() => { row.querySelector(".nm div").textContent = entry + " (nenalezen)"; });
+      }
+    }
+  }
+
+  function parseChannelInput(q) {
+    q = q.trim();
+    let m = /youtube\.com\/channel\/(UC[\w-]{22})/i.exec(q);
+    if (m) return m[1];
+    m = /youtube\.com\/(@[\w.\-]+)/i.exec(q);
+    if (m) return m[1];
+    if (/^UC[\w-]{22}$/.test(q) || /^@[\w.\-]+$/.test(q)) return q;
+    return null;
+  }
+
+  async function searchChannels() {
+    const q = $("addInput").value.trim();
+    const box = $("results");
+    box.textContent = "";
+    if (!q) return;
+    box.append(el("p", "hint", "Hledám…"));
+    let found = [];
+    try {
+      const direct = parseChannelInput(q);
+      if (direct) {
+        const c = await resolveChannel(direct);
+        found = [{ id: c.id, title: c.title, thumb: c.thumb }];
+      } else {
+        const data = await api("search", { part: "snippet", type: "channel", q, maxResults: 8 });
+        found = (data.items || []).map((it) => ({
+          id: it.snippet.channelId,
+          title: it.snippet.channelTitle || it.snippet.title,
+          thumb: ((it.snippet.thumbnails || {}).default || {}).url,
+          note: it.snippet.description ? it.snippet.description.slice(0, 80) : "",
+        }));
+      }
+    } catch (e) {
+      box.textContent = "";
+      box.append(el("p", "hint", "Nenašel jsem: " + e.message));
+      return;
+    }
+    box.textContent = "";
+    if (!found.length) { box.append(el("p", "hint", "Nic nenalezeno.")); return; }
+    found.forEach((c) => {
+      const already = parent.list.includes(c.id);
+      box.append(chRow(c, already ? "Přidáno" : "Přidat", (b) => {
+        if (parent.list.includes(c.id)) return;
+        parent.list.push(c.id);
+        b.textContent = "Přidáno";
+        renderSetList();
+      }));
+    });
+  }
+
+  function saveSettings() {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ channels: parent.list, hideShorts: $("optShorts").checked }));
+    location.reload();
+  }
+
+  function setupParent() {
+    buildPinPad();
+    setupLongPress();
+    $("pinCancel").addEventListener("click", closeParent);
+    $("setClose").addEventListener("click", saveSettings);
+    $("addBtn").addEventListener("click", searchChannels);
+    $("addInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); searchChannels(); } });
+    $("setReset").addEventListener("click", () => {
+      parent.list = DEFAULT_CHANNELS.slice();
+      renderSetList();
+    });
+    $("setPin").addEventListener("click", () => startPin("new"));
+  }
+
   // ---------- start ----------
   async function init() {
     document.title = CFG.title;
@@ -491,7 +688,8 @@
     $("fsBtn").addEventListener("click", (e) => { e.stopPropagation(); toggleFs(); });
     $("bar").addEventListener("pointerdown", (e) => { e.stopPropagation(); seekFromEvent(e); });
     $("backBtn").addEventListener("click", goHome);
-    $("logo").addEventListener("click", goHome);
+    $("logo").addEventListener("click", () => { if (!parent.longFired) goHome(); parent.longFired = false; });
+    setupParent();
     $("vChannel").addEventListener("click", () => {
       const v = state.playing;
       if (!v) return;
