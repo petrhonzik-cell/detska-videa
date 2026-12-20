@@ -1054,6 +1054,34 @@
     SECTIONS.filter((k) => k !== first && lists[k].length).forEach((k) => loadSection(k)); // ostatní na pozadí
   }
 
+  // Obnovení obsahu: iPad/Android drží appku v paměti, takže po návratu (déle než 1 min)
+  // se načte znovu. Na hlavní stránce jde obnovit i stažením dolů jako na YouTube.
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    const idle = $("parent").classList.contains("hidden") && $("watch").classList.contains("hidden");
+    if (hiddenAt && Date.now() - hiddenAt > 60000 && idle) location.reload();
+  });
+  (function pullToRefresh() {
+    const ptr = $("ptr");
+    let y0 = null, dy = 0;
+    document.addEventListener("touchstart", (e) => {
+      y0 = (window.scrollY <= 0 && !$("home").classList.contains("hidden") && $("parent").classList.contains("hidden")) ? e.touches[0].clientY : null;
+      dy = 0;
+    }, { passive: true });
+    document.addEventListener("touchmove", (e) => {
+      if (y0 == null) return;
+      dy = e.touches[0].clientY - y0;
+      if (dy > 0) { ptr.style.height = Math.min(dy / 2, 60) + "px"; ptr.classList.toggle("ready", dy > 110); }
+    }, { passive: true });
+    document.addEventListener("touchend", () => {
+      if (y0 == null) return;
+      if (dy > 110) { ptr.classList.add("spin"); location.reload(); }
+      else { ptr.style.height = "0"; ptr.classList.remove("ready"); }
+      y0 = null;
+    });
+  })();
+
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   init();
 })();

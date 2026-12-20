@@ -234,3 +234,7 @@ body.shorts-mode { background: #000; color: #fff; }
 body.shorts-mode .topbar { color: #fff; }
 body.shorts-mode .tabs { background: #0f0f0f; color: #fff; border-top-color: #222; }
 body.fs { background: #000; }
+.ptr { height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; color: var(--text2); font-size: 24px; transition: height .15s; }
+.ptr.ready span { color: var(--text); transform: rotate(180deg); display: inline-block; transition: transform .2s; }
+.ptr.spin span { animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
