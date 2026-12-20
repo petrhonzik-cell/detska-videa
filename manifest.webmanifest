@@ -1,6 +1,6 @@
 {
-  "name": "Naše videa",
-  "short_name": "Videa",
+  "name": "YouTube",
+  "short_name": "YouTube",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

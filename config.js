@@ -33,5 +33,5 @@ window.KIDS_CONFIG = {
   cacheHours: 6,
 
   // Název nahoře na hlavní obrazovce.
-  title: "Naše videa",
+  title: "YouTube",
 };
